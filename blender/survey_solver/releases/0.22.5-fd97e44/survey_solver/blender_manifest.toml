@@ -1,0 +1,16 @@
+# Survey Solver as a Blender extension (docs/building.md). The wheels are build output in wheels/ (not in git); keep
+# `version` the same as bl_info's in __init__.py, which the development symlink still uses.
+schema_version = "1.0.0"
+id = "survey_solver"
+version = "0.22.5"
+name = "Survey Solver"
+tagline = "Line a camera up to a plate on lidar, and solve the shot"
+maintainer = "AuraFX"
+type = "add-on"
+blender_version_min = "5.2.0"
+license = ["SPDX:MIT"]
+platforms = ["macos-arm64"]
+wheels = ["./wheels/survey_core-0.4.0-cp311-abi3-macosx_11_0_arm64.whl"]
+
+[permissions]
+files = "Reads plates and lidar, writes solve files and reports"

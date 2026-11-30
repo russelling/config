@@ -189,6 +189,23 @@ FRAME_RANGE_PLATE_RE = re.compile(r"(?<![a-z0-9])bg0*1(?![0-9])", re.IGNORECASE)
 # Plate Lineup: Build Lineup Nodes, then opens the pane.
 AUTO_LINEUP_MIN_ELEMENTS = 2
 
+# STUDIO_NEWFILE_EDITREF_2026_11_30
+# The editorial reference QT, pulled in beside the Write on every new shot.
+# It lives in the shot's own folder, named with the shot code and a YYMMDD
+# delivery date:
+#   <shot_base>/editorial/BUF_<Shot>_INH_EDITREF_<YYMMDD>.mov
+# Change the names here, not the code.
+EDITREF_SUBDIR = "editorial"
+EDITREF_STEM = "BUF_{shot}_INH_EDITREF_*"     # fed to glob, under EDITREF_SUBDIR
+EDITREF_EXTENSIONS = (".mov", ".mp4", ".mxf")  # first match wins, newest date first
+EDITREF_DIR_ENV = "BUF_EDITREF_DIR"            # override the folder (testing)
+# Frame 1 of the QT sits on the first frame INSIDE the handles - editorial
+# cuts to the cut, not to the plate handles. self._cut[0] is that frame
+# (first + Handles Head). Used only when Flow has no handles to work from;
+# 1009 is the 1001 + 8 case.
+EDITREF_FALLBACK_START = 1009
+EDITREF_OFFSET = (260, 0)   # from the Write node, so it sits beside it
+
 # STUDIO_NEWFILE_CUT_MARKS_2026_10_28
 # sg_cut_in/out include the handles (per Mark), so the script range above
 # is the full plate length. The cut = range minus these handle lengths.
@@ -240,7 +257,7 @@ NEWFILE_BACKDROP_LABEL = "REGRAIN - DasGrain (dis)\nDiff Matte"
 # be used; the build message says which one ran.
 # Bump NEWFILE_TEMPLATE_VERSION / _DATE whenever the new-file graph
 # changes: both go on the TemplateInfo sticky note of every new script.
-NEWFILE_TEMPLATE_VERSION = "1.2"   # 1.2: every plate's description on the plate note
+NEWFILE_TEMPLATE_VERSION = "1.4"   # 1.4: editorial reference QT beside the Write
 NEWFILE_TEMPLATE_DATE = "2026-11-30"
 DASGRAIN_TEMPLATE_REL = ("pipeline", "config", "nuke", "DansTools", "dasgraintemplate.nk")
 DASGRAIN_TEMPLATE_ENV = "BUF_NEWFILE_DASGRAIN_TEMPLATE"
@@ -333,7 +350,7 @@ class SceneOperation(HookClass):
                 engine.save_context_to_script()
             self._set_project_directory(context)
             self._safe_apply_frame_range(context)
-            if self._is_first_version(context):
+            if self._should_build_template(context):
                 self._safe_build_color_template(context, engine)
             nuke.scriptSave()
             return resolved
@@ -353,7 +370,7 @@ class SceneOperation(HookClass):
             # tk-nuke-writenode.create_new_write_node() needs a saved script
             # to resolve its render template fields, so save to the
             # versioned path BEFORE building the graph.
-            if self._is_first_version(context):
+            if self._should_build_template(context):
                 resolved = self._resolve_new_path(context)
                 self._ensure_dir(resolved)
                 nuke.scriptSaveAs(resolved, overwrite=0)
@@ -419,8 +436,58 @@ class SceneOperation(HookClass):
         return sorted(versions)
 
     def _is_first_version(self, context):
+        # Superseded by _should_build_template (STUDIO_NEWFILE_BUILD_GATE_2026_11_30).
+        # Kept defined in case anything outside this hook calls it; it is no
+        # longer what decides whether File > New builds the graph.
         return len(self._existing_versions(
             self._work_template(context), self._fields(context))) <= 1
+
+    def _should_build_template(self, context):
+        """
+        STUDIO_NEWFILE_BUILD_GATE_2026_11_30
+
+        Decide whether File > New should build the colour-pipeline graph,
+        and record the decision in scene_op_debug.log either way.
+
+        This replaces `_is_first_version()` (len(existing versions) <= 1),
+        which stopped building from the THIRD New File onwards on a given
+        shot+step - the second still built, because in prepare_new the count
+        is taken before the new script is saved. The artist got a versioned
+        script carrying only the CutInfo sticky and the log said nothing,
+        because nothing threw: the builder was simply never called. See
+        301_002_0500/Temp on 2026-11-30 (built 15:33 and 15:47, silent from
+        15:57 on, including after the hook was reverted).
+
+        File > New always scriptClear()s and always saves to a version
+        number that does not yet exist, so there is no artist work to
+        protect - an empty script is never improved by staying empty. The
+        only thing worth refusing is building twice into the same script, so
+        the test is whether our own TemplateInfo note is already there. That
+        also makes the build idempotent if workfiles2 ever calls both
+        prepare_new and new in one pass.
+        """
+        try:
+            already = nuke.toNode(TEMPLATE_NOTE_NAME) is not None
+        except Exception:
+            already = False
+
+        if already:
+            self._debug_log(
+                "build gate: NOT building - '%s' note already in this script"
+                % TEMPLATE_NOTE_NAME)
+            return False
+
+        try:
+            n_existing = len(self._existing_versions(
+                self._work_template(context), self._fields(context)))
+        except Exception:
+            n_existing = -1
+        self._debug_log(
+            "build gate: building for %s (shot+step has %d existing work file(s); "
+            "the old <=1 rule would have %s)"
+            % (context, n_existing,
+                "built" if 0 <= n_existing <= 1 else "SKIPPED"))
+        return True
 
     @staticmethod
     def _ensure_dir(path):
@@ -941,6 +1008,117 @@ class SceneOperation(HookClass):
         dx, dy = NEWFILE_LAYOUT[key]
         node.setXYpos(origin[0] + dx, origin[1] + dy)
         return node
+
+    # STUDIO_NEWFILE_EDITREF_2026_11_30
+    def _editref_summary(self):
+        return getattr(self, "_editref_note", "not run")
+
+    def _find_editref(self, context, shot):
+        """(path, note) for the shot's newest editorial reference QT, or
+        (None, reason). Never raises."""
+        folder = os.environ.get(EDITREF_DIR_ENV)
+        if not folder:
+            shot_base = self._shot_base_dir(context)
+            if not shot_base:
+                return None, "shot folder could not be resolved"
+            folder = os.path.join(shot_base, EDITREF_SUBDIR)
+        if not os.path.isdir(folder):
+            return None, "no %s/ folder for this shot" % EDITREF_SUBDIR
+
+        hits = []
+        for path in glob.glob(os.path.join(folder, EDITREF_STEM.format(shot=shot))):
+            if os.path.splitext(path)[1].lower() in EDITREF_EXTENSIONS:
+                hits.append(path)
+        if not hits:
+            return None, "none in %s/ matching %s" % (
+                EDITREF_SUBDIR, EDITREF_STEM.format(shot=shot))
+
+        def _key(path):
+            # Trailing YYMMDD is zero-padded and fixed width, so a string
+            # sort orders it correctly. Anything else falls back to mtime.
+            tail = os.path.splitext(os.path.basename(path))[0].rsplit("_", 1)[-1]
+            date = tail if (len(tail) == 6 and tail.isdigit()) else ""
+            try:
+                mtime = os.path.getmtime(path)
+            except OSError:
+                mtime = 0
+            return (date, mtime)
+
+        hits.sort(key=_key, reverse=True)
+        note = os.path.basename(hits[0])
+        if len(hits) > 1:
+            note += "  (newest of %d)" % len(hits)
+        return hits[0], note
+
+    def _build_editref(self, context, shot, write):
+        """Raw Read for the editorial reference QT, beside the Write and
+        UNWIRED - it is reference, never part of the render path. Returns a
+        note for the build message. Never raises: a missing edit ref must
+        not stop a new script being built."""
+        try:
+            path, note = self._find_editref(context, shot)
+            if path is None:
+                return "none - %s" % note
+
+            # First frame inside the handles; see EDITREF_FALLBACK_START.
+            cut = getattr(self, "_cut", None)
+            if cut:
+                start = int(cut[0])
+                how = "starts at %d (first frame inside the handles)" % start
+            else:
+                start = EDITREF_FALLBACK_START
+                how = "starts at %d (fallback - no handles on Flow)" % start
+
+            # STUDIO_NEWFILE_EDITREF_RANGE_2026_11_30
+            # Build the node WITH the file: Nuke parses the container header
+            # on construction to fill in first/last. An empty Read is born at
+            # 1:1 and assigning `file` afterwards does not reliably re-read a
+            # movie's header, so the whole clip came in as one frame.
+            # TCL braces need forward slashes; spaces inside {} are fine.
+            read = nuke.createNode(
+                "Read", "file {%s}" % self._p(path).replace("\\", "/"),
+                inpanel=False)
+            if int(read["last"].value()) <= int(read["first"].value()):
+                try:
+                    read["reload"].execute()
+                except Exception:
+                    pass
+            # Display-referred offline, not a working-space plate: read it
+            # raw so it stays out of the ACEScg maths.
+            read["raw"].setValue(True)
+            try:
+                read["colorspace"].setValue("raw")
+            except Exception:
+                pass   # movs do not always carry 'raw' in the enum
+            # Lay frame 1 of the QT on `start` without touching the script
+            # range. Knob label differs across versions, hence the retry.
+            for value in ("start at", "start_at"):
+                try:
+                    read["frame_mode"].setValue(value)
+                    break
+                except Exception:
+                    continue
+            read["frame"].setValue(str(start))
+            try:
+                r_first, r_last = int(read["first"].value()), int(read["last"].value())
+                length = (r_last - r_first + 1) if r_last >= r_first else 0
+            except Exception:
+                r_first = r_last = length = 0
+            if length <= 1:
+                how += "  [RANGE 1:1 - check the file]"
+            read["label"].setValue(
+                "EDIT REF (offline)\nraw - reference only\n%s\n%d frames" % (how, length))
+            read.setXYpos(write.xpos() + EDITREF_OFFSET[0],
+                          write.ypos() + EDITREF_OFFSET[1])
+            try:
+                read["selected"].setValue(False)
+            except Exception:
+                pass
+            self._debug_log("edit ref: %s (%s, %d frames)" % (path, how, length))
+            return "%s, %s, %d frames" % (note, how, length)
+        except Exception as exc:
+            self._debug_log("edit ref failed: %r" % exc)
+            return "NOT ADDED - error: %s" % exc
 
     def _build_regrain(self, read_plates, comp_in, branch, origin):
         """DasGrain on the main line, disabled, with its inputs piped in from
@@ -1754,6 +1932,7 @@ class SceneOperation(HookClass):
         if tpl is not None:  # STUDIO_NEWFILE_DASGRAIN_TEMPLATE_2026_11_21
             viewer.setXYpos(*tpl["viewer_pos"])
         self._apply_cut_marks(near=write)  # STUDIO_NEWFILE_CUT_MARKS_2026_10_28
+        self._editref_note = self._build_editref(context, shot, write)  # STUDIO_NEWFILE_EDITREF_2026_11_30
         if tpl is None:  # template has its own Difference
             self._build_difference_qc(dot_working, dot_write, origin)  # STUDIO_NEWFILE_LAYOUT_2026_11_03
         self._auto_plate_lineup(context, engine)  # STUDIO_NEWFILE_AUTO_LINEUP_2026_11_16
@@ -1784,7 +1963,8 @@ class SceneOperation(HookClass):
             "QC (Difference)    : %s\n"
             "Plate Lineup       : %s\n"
             "Template           : %s\n"
-            "BG01 plate note    : %s\n\n"
+            "BG01 plate note    : %s\n"
+            "Edit ref           : %s\n\n"
             "Nuke's project directory has been set to this shot's folder.\n\n"
             "Review QTs are generated externally from EXR renders.\n"
             "Viewer display is handled by the OCIO viewer LUT."
@@ -1792,5 +1972,5 @@ class SceneOperation(HookClass):
                plate_summary, render_path,
                write_preset, self._regrain_summary(), self._qc_summary(),
                self._lineup_summary(), self._template_summary(),
-               self._effect_summary())
+               self._effect_summary(), self._editref_summary())
         )

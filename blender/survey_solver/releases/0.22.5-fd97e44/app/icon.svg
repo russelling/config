@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Survey Solver: a camera frame with a pin, as the viewport overlay draws it (plate cross yellow, lidar point
+       cyan, the error between them red) -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1d232d"/>
+  <rect x="40" y="64" width="176" height="128" rx="6" fill="none" stroke="#c9d1dc" stroke-width="10"/>
+  <line x1="104" y1="140" x2="150" y2="112" stroke="#ff4d4d" stroke-width="7" stroke-linecap="round"/>
+  <g stroke="#ffcc1a" stroke-width="10" stroke-linecap="round">
+    <line x1="80" y1="140" x2="128" y2="140"/>
+    <line x1="104" y1="116" x2="104" y2="164"/>
+  </g>
+  <rect x="136" y="98" width="28" height="28" fill="none" stroke="#26d9ff" stroke-width="8"/>
+</svg>
