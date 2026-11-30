@@ -240,8 +240,8 @@ NEWFILE_BACKDROP_LABEL = "REGRAIN - DasGrain (dis)\nDiff Matte"
 # be used; the build message says which one ran.
 # Bump NEWFILE_TEMPLATE_VERSION / _DATE whenever the new-file graph
 # changes: both go on the TemplateInfo sticky note of every new script.
-NEWFILE_TEMPLATE_VERSION = "1.0"
-NEWFILE_TEMPLATE_DATE = "2026-11-21"
+NEWFILE_TEMPLATE_VERSION = "1.2"   # 1.2: every plate's description on the plate note
+NEWFILE_TEMPLATE_DATE = "2026-11-30"
 DASGRAIN_TEMPLATE_REL = ("pipeline", "config", "nuke", "DansTools", "dasgraintemplate.nk")
 DASGRAIN_TEMPLATE_ENV = "BUF_NEWFILE_DASGRAIN_TEMPLATE"
 TEMPLATE_PLATE_LABEL = "MAIN PLATE HERE"   # this Dot's input is replaced by the plate Read
@@ -256,6 +256,8 @@ TEMPLATE_NANFIX_BAD_EXPR = "{{!parent.nanfix}}"
 NEATVIDEO_CLASS = "OFXcom.absoft.NeatVideo5_v5"
 # Sticky notes above the plate Read.
 EFFECT_INSTRUCTIONS_FIELD = "sg_plt_effect_instructions"   # on the BG01 plate
+# STUDIO_NEWFILE_PLATE_DESCRIPTION_2026_11_30: same plate, same note.
+PLATE_DESCRIPTION_FIELD = "sg_plt_plate_description"
 TEMPLATE_NOTE_NAME = "TemplateInfo"
 EFFECT_NOTE_NAME = "BG01_EffectInstructions"
 INFO_NOTE_FONT_SIZE = 20
@@ -1271,6 +1273,12 @@ class SceneOperation(HookClass):
     def _bg01_effect_instructions(self, context):
         """(BG01 plate code or None, instructions text or None, note).
         Raises if Flow can't be read."""
+        return self._bg01_plate_field(context, EFFECT_INSTRUCTIONS_FIELD)
+
+    # STUDIO_NEWFILE_PLATE_DESCRIPTION_2026_11_30
+    def _bg01_plate_field(self, context, wanted):
+        """(BG01 plate code or None, text or None, note) for one field
+        of the BG01 plate. Raises if Flow can't be read."""
         ps, data = self._flow_plates(context)
         plate, how = ps.pick_bg01(data["plates"])
         if plate is None:
@@ -1278,10 +1286,10 @@ class SceneOperation(HookClass):
         code = ps.plate_code(plate)
         plate_type = data["entity_type"]
         field = ps.resolve_field(ps._field_schema(self._sg(), plate_type),
-                                 EFFECT_INSTRUCTIONS_FIELD)
+                                 wanted)
         if field is None:
             return code, None, "no %s field on Flow %s" % (
-                EFFECT_INSTRUCTIONS_FIELD, plate_type)
+                wanted, plate_type)
         if field in plate:
             value = plate.get(field)
         else:
@@ -1292,6 +1300,59 @@ class SceneOperation(HookClass):
         if not value:
             return code, None, "%s is empty on %s" % (field, code)
         return code, value, "from %s.%s" % (code, field)
+
+    # STUDIO_NEWFILE_ALL_PLATE_DESCRIPTIONS_2026_11_30
+    def _plate_descriptions(self, context):
+        """(text for the note, note for the build message): the
+        description of every plate on the shot, each under its element
+        and code. Latest version of each element (BG, FG, EL first, then
+        other kinds, lowest number first), then plates whose code names
+        no element. Raises if Flow can't be read."""
+        ps, data = self._flow_plates(context)
+        plates = list(data.get("plates") or [])
+        if not plates:
+            return "(no plates on Flow for this shot)", "no plates on Flow"
+        plate_type = data["entity_type"]
+        field = ps.resolve_field(ps._field_schema(self._sg(), plate_type),
+                                 PLATE_DESCRIPTION_FIELD)
+        if field is None:
+            msg = "no %s field on Flow %s" % (PLATE_DESCRIPTION_FIELD, plate_type)
+            return "(%s)" % msg, msg
+
+        latest = ps.latest_by_element(plates)
+        kinds = list(ps.PRIMARY_KINDS)
+
+        def _order(key):
+            kind, num = key
+            return (kinds.index(kind) if kind in kinds else len(kinds), kind, num)
+
+        chosen = [(ps.element_label(k), latest[k]) for k in sorted(latest, key=_order)]
+        for plate in sorted(plates, key=ps.plate_sort_key):
+            if ps.element_key(ps.plate_code(plate)) is None:
+                chosen.append((None, plate))
+
+        values = {}
+        missing = [p.get("id") for _label, p in chosen
+                   if field not in p and p.get("id")]
+        if missing:
+            for row in self._sg().find(plate_type, [["id", "in", missing]],
+                                       [field]) or []:
+                values[row.get("id")] = row.get(field)
+
+        entries, filled = [], 0
+        for label, plate in chosen:
+            code = ps.plate_code(plate)
+            value = plate.get(field) if field in plate else values.get(plate.get("id"))
+            value = str(value).strip() if value is not None else ""
+            head = self._note_text(("%s  %s" % (label, code)) if label else code)
+            if value:
+                filled += 1
+                body = self._note_text(value, width=66)
+            else:
+                body = "(no description)"
+            entries.append(head + "\n" + "\n".join("  " + line for line in body.split("\n")))
+        return ("\n\n".join(entries),
+                "%d of %d plates have one" % (filled, len(chosen)))
 
     @staticmethod
     def _note_text(text, width=70):
@@ -1308,7 +1369,9 @@ class SceneOperation(HookClass):
 
     def _add_info_notes(self, context, origin, tpl):
         """Two StickyNotes above the plate Read: which template built this
-        script, and BG01's effect instructions from Flow. Never raises."""
+        script, and every plate's description + BG01's effect
+        instructions from Flow.
+        Never raises."""
         import datetime
         import getpass
 
@@ -1353,12 +1416,21 @@ class SceneOperation(HookClass):
                 code, text, how = self._bg01_effect_instructions(context)
             except Exception as exc:
                 code, text, how = None, None, "Flow read failed (%s)" % exc
-            title = "BG01 EFFECT INSTRUCTIONS%s" % (
-                ("  -  %s" % code) if code else "")
+            # STUDIO_NEWFILE_ALL_PLATE_DESCRIPTIONS_2026_11_30: every
+            # plate's description, each under its element + code, then
+            # BG01's effect instructions.
+            try:
+                desc_body, d_how = self._plate_descriptions(context)
+            except Exception as exc:
+                d_how = "Flow read failed (%s)" % exc
+                desc_body = "(none - %s)" % self._note_text(d_how)
             body = self._note_text(text) if text else "(none - %s)" % self._note_text(how)
-            _sticky(EFFECT_NOTE_NAME, "%s\n\n%s" % (title, body),
+            _sticky(EFFECT_NOTE_NAME,
+                    "PLATE DESCRIPTIONS\n\n%s\n\nBG01 EFFECT INSTRUCTIONS%s\n%s"
+                    % (desc_body, ("  -  %s" % code) if code else "", body),
                     EFFECT_NOTE_X, 0x7A6A2AFF)
-            self._effect_note = ("added %s" % how) if text else ("added, empty - %s" % how)
+            self._effect_note = "added - descriptions: %s; BG01 instructions %s" % (
+                d_how, how if text else "EMPTY (%s)" % how)
         except Exception as exc:
             self._effect_note = "NOT ADDED - error: %s" % exc
             self._debug_log("effect instructions note failed: %r" % exc)
@@ -1712,7 +1784,7 @@ class SceneOperation(HookClass):
             "QC (Difference)    : %s\n"
             "Plate Lineup       : %s\n"
             "Template           : %s\n"
-            "BG01 instructions  : %s\n\n"
+            "BG01 plate note    : %s\n\n"
             "Nuke's project directory has been set to this shot's folder.\n\n"
             "Review QTs are generated externally from EXR renders.\n"
             "Viewer display is handled by the OCIO viewer LUT."
