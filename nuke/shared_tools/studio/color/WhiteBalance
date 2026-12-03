@@ -1,0 +1,95 @@
+set cut_paste_input [stack 0]
+version 17.1 v2
+push $cut_paste_input
+Group {
+ name WhiteBalance
+ tile_color 0xb0b0b0ff
+ selected true
+ xpos -1093
+ ypos -1586
+ addUserKnob {20 WhiteBalance l "White Balance"}
+ addUserKnob {4 space l "Working space" M {"Linear Rec.709" ACEScg}}
+ space ACEScg
+ addUserKnob {18 whitepoint l "White Point"}
+ whitepoint {1 1 1}
+ addUserKnob {6 whitepoint_panelDropped l "panel dropped state" -STARTLINE +HIDDEN}
+ addUserKnob {6 invert t "Undo the balance (inverts the whole chain)" +STARTLINE}
+ addUserKnob {41 which l Mix T Dissolve.which}
+ addUserKnob {26 ""}
+ addUserKnob {26 info l "" +STARTLINE T "Bradford CAT: RGB -> LMS, scale so the picked\nwhite becomes neutral at the same luminance, LMS -> RGB."}
+ addUserKnob {18 m0 +HIDDEN}
+ m0 {{space==0?0.4226580414:0.6663842161} {space==0?0.4913566407:0.2988671452} {space==0?0.02736449714:-0.008962244715}}
+ addUserKnob {6 m0_panelDropped l "panel dropped state" -STARTLINE +HIDDEN}
+ addUserKnob {18 m1 +HIDDEN}
+ m1 {{space==0?0.0556908:-0.0307138101} {space==0?0.9615562081:1.054658179} {space==0?0.0231893749:0.01190443027}}
+ addUserKnob {6 m1_panelDropped l "panel dropped state" -STARTLINE +HIDDEN}
+ addUserKnob {18 m2 +HIDDEN}
+ m2 {{space==0?0.02137924114:0.00138214143} {space==0?0.08764392158:-0.03678090609} {space==0?0.980743433:1.042643107}}
+ addUserKnob {6 m2_panelDropped l "panel dropped state" -STARTLINE +HIDDEN}
+ addUserKnob {18 yrow +HIDDEN}
+ yrow {{space==0?0.2126390059:0.2722287168} {space==0?0.7151686788:0.6740817658} {space==0?0.07219231536:0.05368951741}}
+ addUserKnob {6 yrow_panelDropped l "panel dropped state" -STARTLINE +HIDDEN}
+ addUserKnob {18 gain +HIDDEN}
+ gain {{(yrow.r*whitepoint.r+yrow.g*whitepoint.g+yrow.b*whitepoint.b)*(m0.r+m0.g+m0.b)/(m0.r*whitepoint.r+m0.g*whitepoint.g+m0.b*whitepoint.b)} {(yrow.r*whitepoint.r+yrow.g*whitepoint.g+yrow.b*whitepoint.b)*(m1.r+m1.g+m1.b)/(m1.r*whitepoint.r+m1.g*whitepoint.g+m1.b*whitepoint.b)} {(yrow.r*whitepoint.r+yrow.g*whitepoint.g+yrow.b*whitepoint.b)*(m2.r+m2.g+m2.b)/(m2.r*whitepoint.r+m2.g*whitepoint.g+m2.b*whitepoint.b)}}
+ addUserKnob {6 gain_panelDropped l "panel dropped state" -STARTLINE +HIDDEN}
+}
+ Input {
+  inputs 0
+  name Input
+  xpos 0
+  ypos -100
+ }
+ Dot {
+  name src
+  xpos 34
+  ypos -40
+ }
+set N8b6d8d00 [stack 0]
+ ColorMatrix {
+  matrix {
+
+       {{parent.m0.r} {parent.m0.g} {parent.m0.b}}
+       {{parent.m1.r} {parent.m1.g} {parent.m1.b}}
+       {{parent.m2.r} {parent.m2.g} {parent.m2.b}}
+  }
+  name WB_toLMS
+  xpos -112
+  ypos 16
+ }
+ ColorMatrix {
+  matrix {
+
+       {{parent.invert?1/parent.gain.r:parent.gain.r} 0 0}
+       {0 {parent.invert?1/parent.gain.g:parent.gain.g} 0}
+       {0 0 {parent.invert?1/parent.gain.b:parent.gain.b}}
+  }
+  name WB_gain
+  xpos -112
+  ypos 60
+ }
+ ColorMatrix {
+  matrix {
+
+       {{parent.m0.r} {parent.m0.g} {parent.m0.b}}
+       {{parent.m1.r} {parent.m1.g} {parent.m1.b}}
+       {{parent.m2.r} {parent.m2.g} {parent.m2.b}}
+  }
+  invert true
+  name WB_fromLMS
+  xpos -112
+  ypos 104
+ }
+push $N8b6d8d00
+ Dissolve {
+  inputs 2
+  which 1
+  name Dissolve
+  xpos 0
+  ypos 144
+ }
+ Output {
+  name Output1
+  xpos 0
+  ypos 250
+ }
+end_group

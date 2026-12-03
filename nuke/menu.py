@@ -113,16 +113,32 @@ if shared_toolsets is not None:
     shared_toolsets.install(_nodes_submenu)
 
 
-# SDV LD-Plugins
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Anamorphic_Standard_Degree_4", "nuke.createNode('LD_3DE4_Anamorphic_Standard_Degree_4')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Anamorphic_Rescaled_Degree_4", "nuke.createNode('LD_3DE4_Anamorphic_Rescaled_Degree_4')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Anamorphic_Standard_Degree_6", "nuke.createNode('LD_3DE4_Anamorphic_Standard_Degree_6')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Anamorphic_Rescaled_Degree_6", "nuke.createNode('LD_3DE4_Anamorphic_Rescaled_Degree_6')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Anamorphic_Stabilizer_Degree_6", "nuke.createNode('LD_3DE4_Anamorphic_Stabilizer_Degree_6')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Radial_Standard_Degree_4", "nuke.createNode('LD_3DE4_Radial_Standard_Degree_4')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Radial_Stabilizer_Degree_6", "nuke.createNode('LD_3DE4_Radial_Stabilizer_Degree_6')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE4_Radial_Fisheye_Degree_8", "nuke.createNode('LD_3DE4_Radial_Fisheye_Degree_8')")
-nuke.menu("Nodes").addCommand("3DE4/LD_3DE_Classic_LD_Model", "nuke.createNode('LD_3DE_Classic_LD_Model')")
+# SDV LD-Plugins  --  STUDIO_NUKE_PLUGINPATH_2026_11_30
+# The DLLs live in plugins/ and are put on the plugin path by init.py.
+# _3DE_ICON is ours, not Science-D-Visions' logo: "3DE" lettered in a lens
+# ring. Nuke tolerates a missing icon, but the check below keeps that from
+# being silent.
+_3DE_ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "icons", "buf_3de4_icon.png").replace("\\", "/")
+if not os.path.isfile(_3DE_ICON):
+    print("[Buffalo VFX] 3DE4 menu icon missing: %s" % _3DE_ICON)
+    _3DE_ICON = None
+
+_3DE_NODES = (
+    "LD_3DE4_Anamorphic_Standard_Degree_4",
+    "LD_3DE4_Anamorphic_Rescaled_Degree_4",
+    "LD_3DE4_Anamorphic_Standard_Degree_6",
+    "LD_3DE4_Anamorphic_Rescaled_Degree_6",
+    "LD_3DE4_Anamorphic_Stabilizer_Degree_6",
+    "LD_3DE4_Radial_Standard_Degree_4",
+    "LD_3DE4_Radial_Stabilizer_Degree_6",
+    "LD_3DE4_Radial_Fisheye_Degree_8",
+    "LD_3DE_Classic_LD_Model",
+)
+
+_3de_menu = nuke.menu("Nodes").addMenu("3DE4", icon=_3DE_ICON)
+for _cls in _3DE_NODES:
+    _3de_menu.addCommand(_cls, "nuke.createNode('%s')" % _cls, icon=_3DE_ICON)
 
 
 # ---------------------------------------------------------------------------

@@ -259,7 +259,9 @@ NEWFILE_BACKDROP_LABEL = "REGRAIN - DasGrain (dis)\nDiff Matte"
 # changes: both go on the TemplateInfo sticky note of every new script.
 NEWFILE_TEMPLATE_VERSION = "1.4"   # 1.4: editorial reference QT beside the Write
 NEWFILE_TEMPLATE_DATE = "2026-11-30"
-DASGRAIN_TEMPLATE_REL = ("pipeline", "config", "nuke", "DansTools", "dasgraintemplate.nk")
+# STUDIO_NUKE_BY_FUNCTION_2026_11_30: was nuke/DansTools/, now nuke/templates/ -
+# person-named folders retired. Still gitignored (public repo).
+DASGRAIN_TEMPLATE_REL = ("pipeline", "config", "nuke", "templates", "dasgraintemplate.nk")
 DASGRAIN_TEMPLATE_ENV = "BUF_NEWFILE_DASGRAIN_TEMPLATE"
 TEMPLATE_PLATE_LABEL = "MAIN PLATE HERE"   # this Dot's input is replaced by the plate Read
 TEMPLATE_WRITE_CLASS = "WriteTank"         # rebuilt for this shot by tk-nuke-writenode
@@ -271,6 +273,25 @@ TEMPLATE_NANFIX_NODE = "Fix_nan_pixels"
 # a "fix NaN pixels" checkbox (default on) on the node itself.
 TEMPLATE_NANFIX_BAD_EXPR = "{{!parent.nanfix}}"
 NEATVIDEO_CLASS = "OFXcom.absoft.NeatVideo5_v5"
+# STUDIO_NEWFILE_DEGRAIN_WRITE_2026_12_01: the template's plain Write (the
+# degrain render) writes into plates/<source plate folder>_DN/.
+DEGRAIN_SUFFIX = "_DN"   # denoise (was "_degrain" until 2026-12-01)
+# STUDIO_NEWFILE_DEGRAIN_WIRE_2026_12_01: the Write is renamed and feeds
+# DasGrain's degrained-plate line in place of the black placeholder.
+DEGRAIN_WRITE_NAME = "WriteDegrain"
+TEMPLATE_DEGRAIN_LABEL = "DEGRAIN PLATE HERE"   # this Dot's input becomes WriteDegrain
+# STUDIO_NEWFILE_DEGRAIN_FIXES_2026_12_01B: WriteDegrain switches to "read file" once the render is
+# finished and frames are on disk - queued, not done inside afterRender.
+DEGRAIN_AFTER_RENDER = (
+    "import threading, glob, os\n"
+    "_buf_n = nuke.thisNode()\n"
+    "_buf_d = os.path.dirname(nuke.filename(_buf_n) or '')\n"
+    "def _buf_read_back(n=_buf_n, d=_buf_d):\n"
+    "    if glob.glob(os.path.join(d, '*.exr')):\n"
+    "        n['reading'].setValue(True)\n"
+    "threading.Timer(0.5, lambda: nuke.executeInMainThread(_buf_read_back)).start()\n")
+# CopyBBox: A (input 1) = the source plate, B (input 0) = the node tree.
+TEMPLATE_COPYBBOX_CLASS = "CopyBBox"
 # Sticky notes above the plate Read.
 EFFECT_INSTRUCTIONS_FIELD = "sg_plt_effect_instructions"   # on the BG01 plate
 # STUDIO_NEWFILE_PLATE_DESCRIPTION_2026_11_30: same plate, same note.
@@ -858,7 +879,15 @@ class SceneOperation(HookClass):
             root["last_frame"].setValue(last)
             root["first_frame"].setValue(first)
             root["last_frame"].setValue(last)
+            # STUDIO_NEWFILE_PLAYHEAD_2026_12_01: a new script opens on frame 1, before the plate
+            # (1001+), so every Viewer looked black. Start on the first plate frame;
+            # _apply_cut_marks moves it on to the cut in when there is one.
+            try:
+                nuke.frame(first)
+            except Exception as exc:
+                self._debug_log("playhead: could not go to %d: %r" % (first, exc))
             self._frame_range_note = "%d-%d  (from %s)" % (first, last, source)
+            self._applied_range = (first, last)  # STUDIO_NEWFILE_RANGE_GUARD_2026_12_02
             self._debug_log("frame range: %s for %s" % (self._frame_range_note, context))
             self._cut = self._cut_from_handles(context, first, last)
             self._apply_cut_marks()
@@ -947,6 +976,10 @@ class SceneOperation(HookClass):
                     except Exception as exc:
                         self._debug_log("cut: Viewer in/out failed on %s: %r"
                                         % (viewer.name(), exc))
+                try:
+                    nuke.frame(cut_in)  # STUDIO_NEWFILE_PLAYHEAD_2026_12_01
+                except Exception as exc:
+                    self._debug_log("playhead: could not go to cut in %d: %r" % (cut_in, exc))
                 note = nuke.toNode(CUT_NOTE_NAME)
                 if note is None:
                     note = nuke.nodes.StickyNote(name=CUT_NOTE_NAME)
@@ -1050,6 +1083,28 @@ class SceneOperation(HookClass):
             note += "  (newest of %d)" % len(hits)
         return hits[0], note
 
+    # STUDIO_NEWFILE_RANGE_GUARD_2026_12_02
+    def _restore_frame_range(self, why):
+        """Put the root range back to what _safe_apply_frame_range set.
+        Nuke widens an unlocked project range to cover every Read it
+        creates - the edit-ref .mov is born at 1-N before its offset is
+        applied, which turned 1001-1071 into 1-1071. Never raises."""
+        applied = getattr(self, "_applied_range", None)
+        if not applied:
+            return
+        first, last = applied
+        try:
+            root = nuke.root()
+            now = (int(root["first_frame"].value()), int(root["last_frame"].value()))
+            if now != (first, last):
+                root["last_frame"].setValue(last)
+                root["first_frame"].setValue(first)
+                root["last_frame"].setValue(last)
+                self._debug_log("frame range: restored %d-%d after %s (was %d-%d)"
+                                % (first, last, why, now[0], now[1]))
+        except Exception as exc:
+            self._debug_log("frame range: restore after %s failed: %r" % (why, exc))
+
     def _build_editref(self, context, shot, write):
         """Raw Read for the editorial reference QT, beside the Write and
         UNWIRED - it is reference, never part of the render path. Returns a
@@ -1099,6 +1154,7 @@ class SceneOperation(HookClass):
                 except Exception:
                     continue
             read["frame"].setValue(str(start))
+            self._restore_frame_range("edit ref Read")  # STUDIO_NEWFILE_RANGE_GUARD_2026_12_02
             try:
                 r_first, r_last = int(read["first"].value()), int(read["last"].value())
                 length = (r_last - r_first + 1) if r_last >= r_first else 0
@@ -1205,7 +1261,7 @@ class SceneOperation(HookClass):
     # STUDIO_NEWFILE_DASGRAIN_TEMPLATE_2026_11_21
     @staticmethod
     def _dasgrain_template_path():
-        """repo/pipeline/config/nuke/DansTools/dasgraintemplate.nk, found
+        """repo/pipeline/config/nuke/templates/dasgraintemplate.nk, found
         relative to this hook; DASGRAIN_TEMPLATE_ENV overrides."""
         override = os.environ.get(DASGRAIN_TEMPLATE_ENV)
         if override:
@@ -1320,6 +1376,7 @@ class SceneOperation(HookClass):
         built-in layout instead. Never raises."""
         import tempfile
         self._template_note = "not used"
+        self._degrain_write_note = "not set - template not used"
         path = self._dasgrain_template_path()
         tmp = None
         pasted = []
@@ -1379,10 +1436,18 @@ class SceneOperation(HookClass):
             plate_dot.setInput(0, read_plates)
             nuke.delete(placeholder)
 
+            degrain_write = _find(lambda n: n.Class() == "Write")
+            copybbox = _find(lambda n: n.Class() == TEMPLATE_COPYBBOX_CLASS)
+            degrain_dot = _find(lambda n: n.Class() == "Dot" and
+                                n["label"].value().strip() == TEMPLATE_DEGRAIN_LABEL)
             write_in = marker.input(0)
             write_pos = (marker.xpos(), marker.ypos())
             nuke.delete(marker)
             pasted = []  # kept from here on
+            notes_bbox = self._fix_copybbox(copybbox, plate_dot)  # STUDIO_NEWFILE_DEGRAIN_FIXES_2026_12_01B
+            wire_note = self._wire_degrain_write(degrain_write, degrain_dot)  # STUDIO_NEWFILE_DEGRAIN_WIRE_2026_12_01
+            self._degrain_write_note = "%s; %s" % (
+                self._setup_degrain_write(degrain_write, read_plates), wire_note)
 
             notes = []
             nanfix = nuke.toNode(TEMPLATE_NANFIX_NODE)
@@ -1409,8 +1474,8 @@ class SceneOperation(HookClass):
             self._regrain_note = (
                 "%s from the template, %s" % (
                     dasgrain.name(),
-                    "DISABLED - read in the degrain render at DEGRAIN PLATE "
-                    "HERE, Analyze, then enable"
+                    "DISABLED - degrain is wired from WriteDegrain: set up the "
+                    "degrain, render WriteDegrain, Analyze, then enable"
                     if dasgrain["disable"].value() else "enabled")
                 if dasgrain is not None else "NOT IN TEMPLATE")
             self._qc_note = ("%s from the template (not rendered)" % diff.name()
@@ -1447,6 +1512,166 @@ class SceneOperation(HookClass):
                     os.remove(tmp)
                 except OSError:
                     pass
+
+    # STUDIO_NEWFILE_DEGRAIN_WRITE_2026_12_01
+    def _setup_degrain_write(self, write, read_plates):
+        """Point the template's degrain Write at plates/<plate folder>_DN/.
+
+        plates/301_001_0050_bg01_v02/4608x2592/301_001_0050_bg01_v02_1001.exr
+          -> plates/301_001_0050_bg01_v02_DN/301_001_0050_bg01_v02_DN_1001.exr
+
+        Output matches the plate so the degrain reads back like the plate:
+        EXR, rgb, the plate Read's colorspace (or raw if the Read is raw),
+        16-bit half (32-bit float if the plate is), lossless Zip (1 scanline),
+        all metadata, the Read's frame range, folders created on render.
+        Returns the build-message note. Never raises."""
+        try:
+            if write is None:
+                return "NOT SET - no Write node in the template"
+            record, plates_dir = getattr(self, "_degrain_source", (None, None))
+            if not record or not plates_dir:
+                return "NOT SET - no plate on disk yet (%s left as is)" % write.name()
+
+            relpath = os.path.normpath(record.get("relpath") or os.curdir)
+            top = relpath.split(os.sep)[0]
+            source_name = os.path.basename(record["nuke_path"])
+            base = record.get("label") or ""
+            if top in (os.curdir, ""):
+                # Loose in plates/: name the folder after the sequence.
+                folder = (base or os.path.splitext(source_name)[0]) + DEGRAIN_SUFFIX
+            else:
+                folder = top + DEGRAIN_SUFFIX
+            if base and source_name.startswith(base):
+                file_name = base + DEGRAIN_SUFFIX + source_name[len(base):]
+            else:
+                stem, ext = os.path.splitext(source_name)
+                file_name = stem + DEGRAIN_SUFFIX + ext
+            path = self._p(os.path.join(plates_dir, folder, file_name))
+
+            problems = []
+
+            def _set(knob, value):
+                try:
+                    write[knob].setValue(value)
+                    return True
+                except Exception as exc:
+                    problems.append("%s: %s" % (knob, exc))
+                    return False
+
+            _set("file", path)
+            _set("file_type", "exr")       # first: creates the exr knobs
+            _set("channels", "rgb")
+
+            datatype = "16 bit half"
+            try:
+                bits = str(read_plates.metadata().get("input/bitsperchannel", ""))
+                if "32" in bits:
+                    datatype = "32 bit float"
+            except Exception:
+                pass
+            _set("datatype", datatype)
+            _set("compression", "Zip (1 scanline)")
+            _set("metadata", "all metadata")
+            _set("create_directories", True)
+
+            if read_plates["raw"].value():
+                _set("raw", True)
+                colorspace = "raw"
+            else:
+                colorspace = read_plates["colorspace"].value()
+                _set("raw", False)
+                _set("colorspace", colorspace)
+                if "ocioColorspace" in write.knobs():
+                    try:
+                        write["ocioColorspace"].setValue(colorspace)
+                    except Exception:
+                        pass
+                try:
+                    if write["colorspace"].value() != colorspace:
+                        problems.append("colorspace is %r, wanted %r"
+                                        % (write["colorspace"].value(), colorspace))
+                except Exception:
+                    pass
+
+            first = int(read_plates["first"].value())
+            last = int(read_plates["last"].value())
+            _set("use_limit", True)
+            _set("first", first)
+            _set("last", last)
+            _set("label", "DEGRAIN OUT\nplates/%s" % folder)
+            # STUDIO_NEWFILE_DEGRAIN_WIRE_2026_12_01: DasGrain is fed from this Write. Until it is
+            # rendered it passes the live degrain through; after a render it
+            # reads the frames back ("read file"), hash check off so a re-opened
+            # script still reads them.
+            _set("checkHashOnRead", False)
+            # STUDIO_NEWFILE_DEGRAIN_FIXES_2026_12_01B: deferred - changing the node inside afterRender
+            # is what Nuke refuses with "I'm already doing something else".
+            _set("afterRender", DEGRAIN_AFTER_RENDER)
+            out_dir = os.path.join(plates_dir, folder)
+            rendered = os.path.isdir(out_dir) and any(
+                n.lower().endswith(".exr") for n in os.listdir(out_dir))
+            _set("reading", bool(rendered))
+
+            note = "%s -> plates/%s/%s  (EXR %s, %s, %d-%d, %s)" % (
+                write.name(), folder, file_name, datatype, colorspace, first, last,
+                "existing render read back" if rendered else "not rendered yet")
+            if problems:
+                note += "  [NOT SET: %s]" % "; ".join(problems)
+            self._debug_log("degrain write: %s" % note)
+            return note
+        except Exception as exc:
+            self._debug_log("degrain write failed: %r" % exc)
+            return "NOT SET - error: %s" % exc
+
+    # STUDIO_NEWFILE_DEGRAIN_WIRE_2026_12_01
+    def _wire_degrain_write(self, write, degrain_dot):
+        """Rename the template's Write to WriteDegrain and put it where the
+        black "DEGRAIN PLATE HERE" Constant was, so it feeds DasGrain's
+        DEGRAINED_PLATE input. Returns a note. Never raises."""
+        try:
+            if write is None:
+                return "not wired - no Write in the template"
+            try:
+                write.setName(DEGRAIN_WRITE_NAME, uncollide=True)  # STUDIO_NEWFILE_DEGRAIN_FIXES_2026_12_01B
+            except Exception as exc:
+                self._debug_log("degrain write rename failed: %r" % exc)
+            if degrain_dot is None:
+                return "NOT WIRED - no Dot labelled %r in the template" % TEMPLATE_DEGRAIN_LABEL
+            placeholder = degrain_dot.input(0)
+            degrain_dot.setInput(0, write)
+            if placeholder is not None and placeholder is not write \
+                    and placeholder.Class() == "Constant" and not placeholder.dependent():
+                nuke.delete(placeholder)
+            return "wired to DasGrain (degrained plate) via %s" % degrain_dot.name()
+        except Exception as exc:
+            self._debug_log("degrain wire failed: %r" % exc)
+            return "NOT WIRED - error: %s" % exc
+
+    # STUDIO_NEWFILE_DEGRAIN_FIXES_2026_12_01B
+    def _fix_copybbox(self, copybbox, plate_dot):
+        """CopyBBox outputs B (input 0) with A's (input 1) bbox. The template
+        had them reversed (B = plate, A = comp), so the Write got the plate.
+        Set A = the plate line, B = the other input. Returns a note."""
+        try:
+            if copybbox is None:
+                note = "no CopyBBox in the template"
+            else:
+                a, b = copybbox.input(1), copybbox.input(0)
+                tree = a if b is plate_dot else (b if a is plate_dot else None)
+                if tree is None:
+                    note = "%s left as is - neither input is the plate Dot" % copybbox.name()
+                else:
+                    copybbox.setInput(0, tree)
+                    copybbox.setInput(1, plate_dot)
+                    note = "%s: A = plate, B = %s" % (copybbox.name(), tree.name())
+            self._debug_log("copybbox: %s" % note)
+            return note
+        except Exception as exc:
+            self._debug_log("copybbox fix failed: %r" % exc)
+            return "copybbox fix failed: %s" % exc
+
+    def _degrain_write_summary(self):
+        return getattr(self, "_degrain_write_note", "not set")
 
     def _bg01_effect_instructions(self, context):
         """(BG01 plate code or None, instructions text or None, note).
@@ -1731,7 +1956,10 @@ class SceneOperation(HookClass):
         logged (with traceback) to scene_op_debug.log and surfaced via
         nuke.message, instead of silently aborting prepare_new/new."""
         try:
-            self._build_color_template(context, engine)
+            try:
+                self._build_color_template(context, engine)
+            finally:
+                self._restore_frame_range("end of build")  # STUDIO_NEWFILE_RANGE_GUARD_2026_12_02
         except Exception as exc:
             import traceback as _tb
             trace = _tb.format_exc()
@@ -1784,6 +2012,8 @@ class SceneOperation(HookClass):
         # handling, same labels. The first element (bg, by the ordering
         # plate_reads applies) is wired into the graph as the primary plate;
         # the rest are placed alongside, unwired, for the artist.
+        # STUDIO_NEWFILE_DEGRAIN_WRITE_2026_12_01: the degrain Write is pathed from this.
+        self._degrain_source = (plate_sequences[0] if plate_sequences else None, plates_dir)
         if plate_sequences:
             import plate_reads
             primary = plate_sequences[0]
@@ -1960,6 +2190,7 @@ class SceneOperation(HookClass):
             "  → %s\n"
             "  → preset: %s (Step-based default)\n\n"
             "Regrain (DasGrain) : %s\n"
+            "Degrain Write      : %s\n"
             "QC (Difference)    : %s\n"
             "Plate Lineup       : %s\n"
             "Template           : %s\n"
@@ -1970,7 +2201,8 @@ class SceneOperation(HookClass):
             "Viewer display is handled by the OCIO viewer LUT."
             % (shot, self._frame_range_summary(), self._cut_summary(),
                plate_summary, render_path,
-               write_preset, self._regrain_summary(), self._qc_summary(),
+               write_preset, self._regrain_summary(), self._degrain_write_summary(),
+               self._qc_summary(),
                self._lineup_summary(), self._template_summary(),
                self._effect_summary(), self._editref_summary())
         )

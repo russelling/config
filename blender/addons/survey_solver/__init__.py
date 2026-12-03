@@ -3,7 +3,7 @@
 bl_info = {
     "name": "Survey Solver",
     "author": "AuraFX",
-    "version": (0, 22, 5),
+    "version": (0, 22, 6),
     "blender": (5, 2, 0),
     "location": "3D Viewport > Sidebar > Survey",
     "description": "Line a camera up to a plate: pins on lidar and perspective lines; solve and keyframe",

@@ -1,0 +1,171 @@
+version 17.0 v3
+Gizmo {
+ inputs 1
+ help "Anamorphic undistort / redistort with ST maps picked from a folder.\n\nUndistort: plate -> desqueeze -> STMap -> output scale (Blender ref plate).\nRedistort: Blender CG with overscan -> overscan moved into bbox -> plate frame -> STMap -> plate res.\n\nThe node stores one undistort map and one redistort map. Mode picks which one is used, so switching mode needs no refresh. Picking a map from the dropdown also fills in its partner (_undistort <-> _redistort) if it's in the folder.\n\nThe dropdown only lists maps whose file name contains _undistort or _redistort, to match the mode.\n\nEverything is in this one file. Rendering doesn't run any Python: the maps are stored as plain file paths."
+ tile_color 0x8a5cd6ff
+ knobChanged "# Buffalo_Lensmap UI callbacks (embedded). Renders don't need any of this.\nimport os\nimport re\n\nimport nuke\n\nMAP_EXTS = ('.exr', '.tif', '.tiff', '.dpx', '.png')\n# name.1001.exr -> sequence. Needs a dot before the frame number, so\n# \"..._261030_undistort.exr\" is treated as a single file.\nSEQ_RE = re.compile(r'^(?P<head>.+)\\.(?P<frame>\\d+)\\.(?P<ext>\[A-Za-z0-9\]+)\$')\n\nMODES = ('undistort', 'redistort')          # same order as the Mode dropdown\nPREFIX = {'undistort': 'und', 'redistort': 'red'}\nPLATE_SIZES = \[(4608, 3164), (4608, 2592)\]  # Plate Res dropdown; index 2 = Custom\n\nPLACEHOLDER = '-- select %s map --'\nNO_MAPS = '-- no %s maps found --'\n\nUNDISTORT_KNOBS = ('div_und', 'squeeze', 'out_scale')\nREDISTORT_KNOBS = ('div_red', 'plate_size', 'ref_w', 'ref_h', 'detect_ref',\n                   'overscan', 'cg_info')\nCG_KNOBS = ('ref_w', 'ref_h', 'overscan', 'mode', 'plate_size', 'plate_w',\n            'plate_h', 'inputChange')\n\n# (node fullName, mode) -> list of maps in dropdown order (index 0 is the placeholder)\nimport __main__\n_cache = __main__.__dict__.setdefault('_buffalo_lensmap_cache', {})\n\n\n# ---------------------------------------------------------------- scanning\n\ndef _fwd(path):\n    return path.replace('\\\\', '/')\n\n\ndef _label(rel_path):\n    # Show subfolders as \"a > b > file\" so the menu stays one flat list.\n    return _fwd(rel_path).replace('/', '  >  ')\n\n\ndef scan(folder, recursive=False, filter_text='', keyword=''):\n    \"\"\"Return the maps in folder as dicts: path, label, first, last.\"\"\"\n    folder = os.path.expandvars(os.path.expanduser((folder or '').strip()))\n    if not folder or not os.path.isdir(folder):\n        return \[\]\n\n    if recursive:\n        walker = os.walk(folder)\n    else:\n        walker = \[(folder, \[\], os.listdir(folder))\]\n\n    singles = \[\]\n    seqs = {}\n    for root, dirs, files in walker:\n        dirs\[:\] = sorted(d for d in dirs if not d.startswith('.'))\n        for name in files:\n            if name.startswith('.') or not name.lower().endswith(MAP_EXTS):\n                continue\n            if keyword and keyword not in name.lower():\n                continue\n            m = SEQ_RE.match(name)\n            if m:\n                key = (root, m.group('head'), len(m.group('frame')), m.group('ext'))\n                seqs.setdefault(key, \[\]).append(int(m.group('frame')))\n            else:\n                rel = os.path.relpath(os.path.join(root, name), folder)\n                singles.append({'path': _fwd(os.path.join(root, name)),\n                                'label': _label(rel), 'first': 1, 'last': 1})\n\n    maps = list(singles)\n    for (root, head, pad, ext), frames in seqs.items():\n        first, last = min(frames), max(frames)\n        rel_dir = os.path.relpath(root, folder)\n        rel = '%s.%s.%s' % (head, '#' * pad, ext)\n        if rel_dir != '.':\n            rel = os.path.join(rel_dir, rel)\n        label = _label(rel)\n        if first != last:\n            label += '  (%d-%d)' % (first, last)\n        maps.append({'path': _fwd(os.path.join(root, '%s.%%0%dd.%s' % (head, pad, ext))),\n                     'label': label, 'first': first, 'last': last})\n\n    words = filter_text.lower().split()\n    if words:\n        maps = \[m for m in maps if all(w in m\['label'\].lower() for w in words)\]\n    return sorted(maps, key=lambda m: m\['label'\].lower())\n\n\n# ---------------------------------------------------------------- helpers\n\ndef _mode(n):\n    return MODES\[int(n\['mode'\].getValue())\]\n\n\ndef _other(mode):\n    return MODES\[1 - MODES.index(mode)\]\n\n\ndef _knob(n, mode, what):\n    \"\"\"what: 'file', 'w', 'h', 'first' or 'last'\"\"\"\n    if what == 'file':\n        return n\['stmap_' + mode\]\n    return n\['%s_%s' % (PREFIX\[mode\], what)\]\n\n\ndef _scan_node(n, mode, use_filter=True):\n    return scan(n\['stmap_folder'\].value(), n\['recursive'\].value(),\n                n\['filter'\].value() if use_filter else '', mode)\n\n\ndef _partner_path(path, mode):\n    \"\"\"Turn a map path into its partner for `mode` (..._undistort <-> ..._redistort).\"\"\"\n    folder, name = os.path.split(path)\n    i = name.lower().rfind(_other(mode))\n    if i < 0:\n        return None\n    return _fwd(os.path.join(folder, name\[:i\] + mode + name\[i + len(_other(mode)):\]))\n\n\ndef _set_map(n, mode, m):\n    _knob(n, mode, 'first').setValue(m\['first'\])\n    _knob(n, mode, 'last').setValue(m\['last'\])\n    _knob(n, mode, 'file').setValue(m\['path'\])   # fires update_map_info\n\n\ndef _plate_res(n):\n    i = int(n\['plate_size'\].getValue())\n    if i < len(PLATE_SIZES):\n        return PLATE_SIZES\[i\]\n    return int(n\['plate_w'\].value()), int(n\['plate_h'\].value())\n\n\n# ---------------------------------------------------------------- dropdown\n\ndef refresh(node=None):\n    \"\"\"Rescan the folder for the current mode and rebuild the dropdown.\"\"\"\n    n = node or nuke.thisNode()\n    mode = _mode(n)\n    maps = _scan_node(n, mode)\n    _cache\[(n.fullName(), mode)\] = maps\n\n    menu = n\['stmap_menu'\]\n    menu.setValues(\[PLACEHOLDER % mode\] + \[m\['label'\] for m in maps\] if maps\n                   else \[NO_MAPS % mode\])\n\n    current = _knob(n, mode, 'file').value()\n    index = next((i + 1 for i, m in enumerate(maps) if m\['path'\] == current), 0)\n    menu.setValue(index)\n\n\ndef select(n):\n    \"\"\"Dropdown picked: store the map for this mode, and its partner for the other mode.\"\"\"\n    index = int(n\['stmap_menu'\].getValue())\n    if index <= 0:\n        return\n    mode = _mode(n)\n    maps = _cache.get((n.fullName(), mode))\n    if maps is None:\n        maps = _scan_node(n, mode)\n        _cache\[(n.fullName(), mode)\] = maps\n    if index - 1 >= len(maps):\n        return\n    m = maps\[index - 1\]\n    if _knob(n, mode, 'file').value() != m\['path'\]:\n        _set_map(n, mode, m)\n\n    other = _other(mode)\n    partner = _partner_path(m\['path'\], other)\n    if partner and _knob(n, other, 'file').value() != partner:\n        match = next((p for p in _scan_node(n, other, use_filter=False)\n                      if p\['path'\] == partner), None)\n        if match:\n            _set_map(n, other, match)\n\n\n# ---------------------------------------------------------------- map sizes\n\ndef _read_size(path, frame):\n    \"\"\"Resolution of an image file, via a temporary Read node.\"\"\"\n    w = h = None\n    nuke.Undo.disable()\n    try:\n        with nuke.root():\n            r = nuke.nodes.Read(file=path)\n            try:\n                w = r.metadata('input/width', frame)\n                h = r.metadata('input/height', frame)\n            finally:\n                nuke.delete(r)\n    except Exception:\n        pass\n    finally:\n        nuke.Undo.enable()\n    return (int(w), int(h)) if w and h else (0, 0)\n\n\ndef update_map_info(n, mode):\n    path = _knob(n, mode, 'file').value()\n    w, h = _read_size(path, int(_knob(n, mode, 'first').value())) if path else (0, 0)\n    _knob(n, mode, 'w').setValue(w)\n    _knob(n, mode, 'h').setValue(h)\n    update_map_text(n)\n\n\ndef update_map_text(n):\n    parts = \[\]\n    for mode in MODES:\n        path = _knob(n, mode, 'file').value()\n        w, h = int(_knob(n, mode, 'w').value()), int(_knob(n, mode, 'h').value())\n        if not path:\n            state = 'not set'\n        elif w < 1:\n            state = \"⚠ can't read file\"\n        else:\n            state = '%d x %d' % (w, h)\n        marker = '▶ ' if mode == _mode(n) else ''\n        parts.append('%s%s: %s' % (marker, mode.capitalize(), state))\n    n\['map_info'\].setValue('    |    '.join(parts))\n\n\n# ---------------------------------------------------------------- redistort\n\ndef _overscan_px(base, pct):\n    # Same rounding as the Blender overscan add-on: int(base * pct / 100)\n    return int(base * pct / 100)\n\n\ndef update_cg_info(n):\n    ref_w, ref_h = int(n\['ref_w'\].value()), int(n\['ref_h'\].value())\n    pct = n\['overscan'\].value()\n    off_x, off_y = _overscan_px(ref_w, pct), _overscan_px(ref_h, pct)\n    exp_w, exp_h = ref_w + 2 * off_x, ref_h + 2 * off_y\n\n    msg = 'Expected CG: %d x %d  (offset -%d, -%d)' % (exp_w, exp_h, off_x, off_y)\n    src = n.input(0)\n    if src is not None and _mode(n) == 'redistort':\n        got_w, got_h = src.width(), src.height()\n        if (got_w, got_h) == (exp_w, exp_h):\n            msg += '  ✓ matches'\n        elif (got_w, got_h) == (ref_w, ref_h):\n            msg += '  ⚠ incoming is %d x %d: no overscan in the file?' % (got_w, got_h)\n        else:\n            msg += '  ⚠ incoming is %d x %d' % (got_w, got_h)\n    msg += '    |    Output: %d x %d plate' % _plate_res(n)\n    n\['cg_info'\].setValue(msg)\n\n\ndef _solve_base(total, pct_a, pct_b):\n    \"\"\"Find the pre-overscan size that the Blender add-on turned into total.\"\"\"\n    estimate = total / (1.0 + (pct_a + pct_b) / 100.0)\n    for base in range(max(1, int(estimate) - 3), int(estimate) + 4):\n        if base + _overscan_px(base, pct_a) + _overscan_px(base, pct_b) == total:\n            return base\n    return None\n\n\ndef detect_ref(node=None):\n    \"\"\"Work out the Blender ref resolution from the CG size and the overscan %.\"\"\"\n    n = node or nuke.thisNode()\n    src = n.input(0)\n    if src is None:\n        nuke.message('Connect the CG render first.')\n        return\n    pct = n\['overscan'\].value()\n    w = _solve_base(src.width(), pct, pct)\n    h = _solve_base(src.height(), pct, pct)\n    if w is None or h is None:\n        nuke.message('A %d x %d render doesn\\'t fit %g%% overscan.\\n'\n                     'Check the overscan % against Blender.' % (src.width(), src.height(), pct))\n        return\n    n\['ref_w'\].setValue(w)\n    n\['ref_h'\].setValue(h)\n    update_cg_info(n)\n\n\n# ---------------------------------------------------------------- callbacks\n\ndef update_visibility(n):\n    redistort = _mode(n) == 'redistort'\n    for name in UNDISTORT_KNOBS:\n        n\[name\].setVisible(not redistort)\n    for name in REDISTORT_KNOBS:\n        n\[name\].setVisible(redistort)\n    custom = redistort and int(n\['plate_size'\].getValue()) == len(PLATE_SIZES)\n    n\['plate_w'\].setVisible(custom)\n    n\['plate_h'\].setVisible(custom)\n\n\ndef knob_changed(button=False):\n    n = nuke.thisNode()\n    name = nuke.thisKnob().name()\n\n    if button:\n        if name == 'refresh':\n            refresh(n)\n        elif name == 'detect_ref':\n            detect_ref(n)\n        return\n\n    if name in ('stmap_folder', 'recursive', 'filter'):\n        refresh(n)\n    elif name == 'stmap_menu':\n        select(n)\n    elif name in ('stmap_undistort', 'stmap_redistort'):\n        update_map_info(n, name\[len('stmap_'):\])\n    elif name == 'showPanel':\n        update_visibility(n)\n        refresh(n)\n        update_map_text(n)\n    elif name == 'mode':\n        update_visibility(n)\n        refresh(n)            # dropdown now lists the other mode's maps\n        update_map_text(n)\n    elif name == 'plate_size':\n        update_visibility(n)\n\n    if name in CG_KNOBS or name == 'showPanel':\n        update_cg_info(n)\n\n\nif nuke.GUI:\n    knob_changed(button=globals().get('_STMAP_BUTTON', False))\n"
+ onCreate "nuke.thisNode()\['stmap_menu'\].setFlag(nuke.DO_NOT_WRITE)"
+ addUserKnob {20 STMap}
+ addUserKnob {4 mode l Mode M {Undistort Redistort}}
+ addUserKnob {26 div_map l "ST Map"}
+ addUserKnob {2 stmap_folder l Folder t "Folder on the server that holds the ST maps."}
+ addUserKnob {6 recursive l "Include subfolders" +STARTLINE}
+ addUserKnob {1 filter l Filter t "Only list maps whose path contains all of these words, e.g.  35C 261030"}
+ addUserKnob {22 refresh l Refresh -STARTLINE T "exec(nuke.thisNode()\['knobChanged'\].value(), {'_STMAP_BUTTON': True})"}
+ addUserKnob {4 stmap_menu l "ST Map" M {"-- select map --"}}
+ addUserKnob {2 stmap_undistort l "Undistort Map" t "Used in Undistort mode. Set by the dropdown, or type a path in by hand."}
+ addUserKnob {2 stmap_redistort l "Redistort Map" t "Used in Redistort mode. Set by the dropdown, or type a path in by hand."}
+ addUserKnob {26 map_info l "" +STARTLINE T "No ST maps selected"}
+ addUserKnob {3 und_w l "" +INVISIBLE}
+ addUserKnob {3 und_h l "" +INVISIBLE}
+ addUserKnob {3 und_first l "" +INVISIBLE}
+ und_first 1
+ addUserKnob {3 und_last l "" +INVISIBLE}
+ und_last 1
+ addUserKnob {3 red_w l "" +INVISIBLE}
+ addUserKnob {3 red_h l "" +INVISIBLE}
+ addUserKnob {3 red_first l "" +INVISIBLE}
+ red_first 1
+ addUserKnob {3 red_last l "" +INVISIBLE}
+ red_last 1
+ addUserKnob {26 div_und l Undistort}
+ addUserKnob {7 squeeze l "Anamorphic Squeeze" R 1 2}
+ squeeze 2
+ addUserKnob {7 out_scale l "Output Scale" R 0.1 1}
+ out_scale 0.5
+ addUserKnob {26 div_red l Redistort}
+ addUserKnob {4 plate_size l "Plate Res" t "Squeezed plate format the redistorted CG goes back onto." M {"4608 x 3164" "4608 x 2592" Custom}}
+ addUserKnob {3 plate_w l "" -STARTLINE +INVISIBLE}
+ plate_w 4608
+ addUserKnob {3 plate_h l "" -STARTLINE +INVISIBLE}
+ plate_h 3164
+ addUserKnob {3 ref_w l "Blender Ref Res" t "Resolution set in Blender before overscan (the undistorted ref plate)."}
+ ref_w 1573
+ addUserKnob {3 ref_h l "" -STARTLINE}
+ ref_h 540
+ addUserKnob {22 detect_ref l "Detect from CG" -STARTLINE T "exec(nuke.thisNode()\['knobChanged'\].value(), {'_STMAP_BUTTON': True})"}
+ addUserKnob {7 overscan l "Overscan %" t "Per side, same on all four sides. Match the % set in the Blender overscan add-on." R 0 25}
+ overscan 8
+ addUserKnob {26 cg_info l "" +STARTLINE T " "}
+}
+ Read {
+  inputs 0
+  file "\[value parent.stmap_\[string tolower \[value parent.mode]]]"
+  first {{"parent.mode ? parent.red_first : parent.und_first"}}
+  last {{"parent.mode ? parent.red_last : parent.und_last"}}
+  raw true
+  name STMAP_READ
+  label "map for the current mode"
+  xpos 400
+  ypos -400
+ }
+ Reformat {
+  type "to box"
+  box_width {{"parent.mode ? parent.red_w : parent.und_w"}}
+  box_height {{"parent.mode ? parent.red_h : parent.und_h"}}
+  box_fixed true
+  resize none
+  center false
+  pbb true
+  disable {{"(parent.mode ? parent.red_w : parent.und_w) < 1"}}
+  name MAP_Format
+  label "locks format to the map's\nreal size (farm safety)"
+  xpos 400
+  ypos -290
+ }
+set Nmap [stack 0]
+ Input {
+  inputs 0
+  name src
+  xpos 0
+  ypos -500
+ }
+set Nsrc [stack 0]
+ Position {
+  translate {{"-int(parent.ref_w * parent.overscan / 100)"} {"-int(parent.ref_h * parent.overscan / 100)"}}
+  name RED_PlateOffset
+  xpos 150
+  ypos -400
+ }
+ Reformat {
+  type "to box"
+  box_width {{parent.ref_w}}
+  box_height {{parent.ref_h}}
+  box_fixed true
+  resize none
+  center false
+  pbb true
+  name RED_RemoveOverscan
+  xpos 150
+  ypos -340
+ }
+ Reformat {
+  type "to box"
+  box_width {{"parent.plate_size == 2 ? parent.plate_w : 4608"}}
+  box_height {{"parent.plate_size == 2 ? parent.plate_h : (parent.plate_size == 1 ? 2592 : 3164)"}}
+  box_fixed true
+  resize distort
+  pbb true
+  name RED_ToPlateFrame
+  xpos 150
+  ypos -290
+ }
+ STMap {
+  inputs 2
+  channels rgba
+  uv rgba
+  name RED_STMap
+  xpos 150
+  ypos -200
+ }
+ Reformat {
+  type "to box"
+  box_width {{"parent.plate_size == 2 ? parent.plate_w : 4608"}}
+  box_height {{"parent.plate_size == 2 ? parent.plate_h : (parent.plate_size == 1 ? 2592 : 3164)"}}
+  box_fixed true
+  resize distort
+  name RED_ToPlateRes
+  xpos 150
+  ypos -140
+ }
+push $Nmap
+push $Nsrc
+ Reformat {
+  type "to box"
+  box_width {{input.width}}
+  box_height {{"rint(input.height / parent.squeeze)"}}
+  box_fixed true
+  resize distort
+  pbb true
+  name UND_Desqueeze
+  xpos -150
+  ypos -290
+ }
+ STMap {
+  inputs 2
+  uv rgb
+  name UND_STMap
+  xpos -150
+  ypos -200
+ }
+ Reformat {
+  type scale
+  scale {{parent.out_scale}}
+  name UND_OutputScale
+  xpos -150
+  ypos -140
+ }
+ Switch {
+  inputs 2
+  which {{parent.mode}}
+  name ModeSwitch
+  label "0 Undistort / 1 Redistort"
+  xpos 0
+  ypos -60
+ }
+ Output {
+  name Output1
+  xpos 0
+  ypos 20
+ }
+end_group

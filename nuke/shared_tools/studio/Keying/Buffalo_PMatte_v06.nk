@@ -1,0 +1,109 @@
+Group {
+ inputs 0
+ name Buffalo_PMatte1
+ tile_color 0x7f3fbfff
+ help "World-position matte (v06).\n\nInputs:\n  img = your beauty render (for preview)\n  P   = world position pass shuffled into rgb (x=red, y=green, z=blue)\n\nSHAPE = Sphere: soft sphere around a center point.\nSHAPE = Linear: soft cuts along X, Y and/or Z (enabled cuts are intersected).\n\nPICK POINT: drag the on-screen crosshair (works in any view mode). Sphere: sets the center. Linear: sets the position of every enabled axis.\n\nVIEW = overlay preview: red tint shows the matte.\nVIEW = matte: black and white matte in rgb and alpha. Plug this node into a Grade/ColorCorrect mask input."
+ knobChanged "n = nuke.thisNode()\nkn = nuke.thisKnob().name()\nif kn in ('shape', 'showPanel'):\n    lin = n.knob('shape').value() == 'Linear'\n    for name in ('center', 'radius', 'feather'):\n        n.knob(name).setVisible(not lin)\n    for name in ('use_x', 'x_dir', 'x_pos', 'x_feather', 'use_y', 'y_dir', 'y_pos', 'y_feather', 'use_z', 'z_dir', 'z_pos', 'z_feather'):\n        n.knob(name).setVisible(lin)\nif kn == 'pick':\n    try:\n        src = n.node('PMatte_Expr')\n        x = n.knob('pick').value(0) + 0.5\n        y = n.knob('pick').value(1) + 0.5\n        px = src.sample('rgba.red', x, y)\n        py = src.sample('rgba.green', x, y)\n        pz = src.sample('rgba.blue', x, y)\n        if n.knob('shape').value() == 'Sphere':\n            c = n.knob('center')\n            c.setValue(px, 0)\n            c.setValue(py, 1)\n            c.setValue(pz, 2)\n        else:\n            for axis, val in (('x', px), ('y', py), ('z', pz)):\n                if n.knob('use_' + axis).value():\n                    n.knob(axis + '_pos').setValue(val)\n    except Exception as e:\n        print('Buffalo_PMatte pick error: ' + str(e))"
+ addUserKnob {20 PMatte l "P Matte"}
+ addUserKnob {4 mode l view M {"matte (alpha)" "pick position" "overlay preview"}}
+ addUserKnob {12 pick l "pick point"}
+ pick {960 540}
+ addUserKnob {26 div_shape l "" +STARTLINE}
+ addUserKnob {4 shape M {Sphere Linear}}
+ addUserKnob {18 center}
+ center {0 0 0}
+ addUserKnob {7 radius R 0 20}
+ radius 2
+ addUserKnob {7 feather R 0 5}
+ feather 0.5
+ addUserKnob {6 use_x l "X cut" +STARTLINE +HIDDEN}
+ addUserKnob {4 x_dir l keep -STARTLINE +HIDDEN M {"+ side" "- side"}}
+ addUserKnob {7 x_pos l "X position" +HIDDEN R -50 50}
+ addUserKnob {7 x_feather l "X feather" +HIDDEN R 0 5}
+ x_feather 1
+ addUserKnob {6 use_y l "Y cut" +STARTLINE +HIDDEN}
+ addUserKnob {4 y_dir l keep -STARTLINE +HIDDEN M {"+ side" "- side"}}
+ addUserKnob {7 y_pos l "Y position" +HIDDEN R -50 50}
+ addUserKnob {7 y_feather l "Y feather" +HIDDEN R 0 5}
+ y_feather 1
+ addUserKnob {6 use_z l "Z cut" +STARTLINE +HIDDEN}
+ addUserKnob {4 z_dir l keep -STARTLINE +HIDDEN M {"+ side" "- side"}}
+ addUserKnob {7 z_pos l "Z position" +HIDDEN R -50 50}
+ addUserKnob {7 z_feather l "Z feather" +HIDDEN R 0 5}
+ z_feather 1
+ addUserKnob {26 div_out l "" +STARTLINE}
+ addUserKnob {6 invert +STARTLINE}
+}
+ Input {
+  inputs 0
+  name P
+  number 1
+  xpos 300
+  ypos -400
+ }
+ Expression {
+  temp_name0 sph
+  temp_expr0 "clamp((parent.radius - sqrt(pow(r - parent.center.r, 2) + pow(g - parent.center.g, 2) + pow(b - parent.center.b, 2))) / max(parent.feather, 0.0001))"
+  temp_name1 cx
+  temp_expr1 "parent.use_x ? clamp((r - parent.x_pos) * (parent.x_dir == 0 ? 1 : -1) / max(parent.x_feather, 0.0001) + 0.5) : 1"
+  temp_name2 cy
+  temp_expr2 "parent.use_y ? clamp((g - parent.y_pos) * (parent.y_dir == 0 ? 1 : -1) / max(parent.y_feather, 0.0001) + 0.5) : 1"
+  temp_name3 cz
+  temp_expr3 "parent.use_z ? clamp((b - parent.z_pos) * (parent.z_dir == 0 ? 1 : -1) / max(parent.z_feather, 0.0001) + 0.5) : 1"
+  expr0 r
+  expr1 g
+  expr2 b
+  expr3 "parent.invert ? 1 - (parent.shape == 0 ? sph*sph*(3-2*sph) : cx*cx*(3-2*cx) * cy*cy*(3-2*cy) * cz*cz*(3-2*cz)) : (parent.shape == 0 ? sph*sph*(3-2*sph) : cx*cx*(3-2*cx) * cy*cy*(3-2*cy) * cz*cz*(3-2*cz))"
+  name PMatte_Expr
+  xpos 300
+  ypos -300
+ }
+set N_expr [stack 0]
+ Input {
+  inputs 0
+  name img
+  xpos 0
+  ypos -400
+ }
+ Copy {
+  inputs 2
+  from0 rgba.alpha
+  to0 rgba.alpha
+  name Copy_Matte
+  xpos 0
+  ypos -306
+ }
+set N_copy [stack 0]
+ Expression {
+  expr0 "r*(1 - a*0.5) + a*0.8"
+  expr1 "g*(1 - a*0.5)"
+  expr2 "b*(1 - a*0.5)"
+  expr3 a
+  name Overlay
+  xpos 0
+  ypos -200
+ }
+push $N_expr
+push $N_expr
+ Expression {
+  expr0 a
+  expr1 a
+  expr2 a
+  expr3 a
+  name MatteView
+  xpos 300
+  ypos -200
+ }
+ Switch {
+  inputs 3
+  which {{parent.mode}}
+  name View_Switch
+  xpos 150
+  ypos -100
+ }
+ Output {
+  name Output1
+  xpos 150
+  ypos 0
+ }
+end_group

@@ -1,0 +1,8 @@
+{
+ "version": "0.22.5",
+ "commit": "74ed893fbbe7c03e23890c7c21c7985ca65523db",
+ "survey_core": "0.5.0",
+ "python": "python\\cpython-3.13.18-windows-x86_64-none\\python.exe",
+ "platform": "win32",
+ "deployed": "2026-12-01T07:46:51"
+}

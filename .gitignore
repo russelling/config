@@ -26,7 +26,23 @@ blender/assets/
 blender/library/
 blender/DansTools/
 blender/JoeTools/
-nuke/DansTools/
+# STUDIO_NUKE_BY_FUNCTION_2026_11_30: nuke/DansTools/ is gone; the template it held
+# is now nuke/templates/dasgraintemplate.nk. Still ignored - it is
+# Dan's tool and THIS REPO IS PUBLIC. The new-file hook reads it off
+# the share, so it must exist there, but it must not be published.
+nuke/templates/
+
+# STUDIO_SHARED_TOOLS_IN_CONFIG_2026_11_30: the Shared Tools library lives here now.
+# studio/ is ours and IS tracked - it is published with this repo. vendor/
+# is Pixelfudger, DasGrain, mmColorTarget, DespillMadness and the rest of
+# other people's work, some of it commercial. THIS REPO IS PUBLIC, so that
+# side stays on the share. When in doubt an artist should drop a tool in
+# vendor/; promoting it later is a drag and drop.
+nuke/shared_tools/vendor/
+
+# Undo manifests and the .bak copies this migration leaves behind.
+*.manifest.json
+*.bak.byfunction
 *.zip
 *.dll
 *.blend

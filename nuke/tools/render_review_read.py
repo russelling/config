@@ -182,12 +182,28 @@ def make_review_read(write, quiet=True):
 
 
 def _after_render():
+    # STUDIO_REVIEW_READ_DEFERRED_2026_12_01: building and reloading a Read
+    # INSIDE afterRender is what Nuke refuses with "I'm already doing
+    # something else". Queue it to run once the render has finished.
     try:
         if not nuke.env.get("gui"):
             return
-        make_review_read(nuke.thisNode(), quiet=True)
+        name = nuke.thisNode().fullName()
     except Exception as exc:
         _log("afterRender failed (render itself is unaffected): %s" % exc)
+        return
+
+    def _run():
+        try:
+            with nuke.root():
+                write = nuke.toNode(name)
+            if write is not None:
+                make_review_read(write, quiet=True)
+        except Exception as exc:
+            _log("deferred review Read failed for %s: %s" % (name, exc))
+
+    import threading
+    threading.Timer(0.5, lambda: nuke.executeInMainThread(_run)).start()
 
 
 def read_from_selected():

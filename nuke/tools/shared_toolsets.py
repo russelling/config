@@ -3,19 +3,39 @@
 #
 # Mark's request 2026-10-27: a menu of the gizmos and .nk files dropped into
 #
-#     <share>/buffalo_vfx/repo/installers/nuke/
+#     <share>/buffalo_vfx/repo/pipeline/config/nuke/shared_tools/
+#
+# STUDIO_SHARED_TOOLS_IN_CONFIG_2026_11_30: that folder moved here from
+# repo/installers/nuke, so all the Nuke files are in one place and artists
+# have one labelled folder to drop tools into. The installers, the archive
+# and nuBridge stayed behind - installers/nuke is named for what is in it.
 #
 # Lives on the left Nodes toolbar under  Buffalo VFX > Shared Tools, which
 # also makes every entry findable from the Tab menu. The submenus mirror the
 # folder tree, so the way to tidy the menu is to tidy the folder.
+#
+# STUDIO_NUKE_BY_FUNCTION_2026_11_30: that folder is organised by what the tools DO -
+# CG, Color, Deep, Draw, Filter, Grain, Keying, Lens, Light, Merge,
+# Utility - not by who brought them in. Those names are the submenu
+# names, so a tool lands in the right menu by being filed in the right
+# folder, and nothing here needs editing to add one.
 # "Rescan Shared Tools" (in both Buffalo VFX menus) picks up new drops without
 # restarting Nuke.
 #
-# WHERE THE FOLDER IS
-#   Found relative to this file, not hard-coded: config/nuke sits at
-#   <share>/buffalo_vfx/repo/pipeline/config/nuke, so the folder is
-#   ../../../installers/nuke from here - the same on macOS and Windows,
-#   whatever the share is mounted as. BUF_NUKE_SHARED_TOOLS overrides it.
+# WHERE THE FOLDERS ARE - there are two, and they are merged
+#   Found relative to this file, not hard-coded: ../shared_tools/studio and
+#   ../shared_tools/vendor - the same on macOS and Windows, whatever the
+#   share is mounted as. BUF_NUKE_SHARED_TOOLS replaces both with one
+#   folder.
+#
+#   studio/ is our own work and is TRACKED in git, which is published:
+#   github.com/russelling/config is public. vendor/ is everyone else's -
+#   Pixelfudger, DasGrain, mmColorTarget, DespillMadness - and is
+#   gitignored, so nothing dropped there can be published by accident.
+#
+#   ARTISTS NEVER SEE EITHER NAME. The two trees are merged into one menu,
+#   so studio/Lens/X and vendor/Lens/Y both appear under Shared Tools >
+#   Lens. On a clash studio/ wins and the clash is printed.
 #
 # HOW A TOOL GETS INTO THE SCRIPT - pasted, not loaded from a plugin path
 #   Every entry is PASTED into the script, so the script carries its own
@@ -61,6 +81,11 @@ SKIP_DIRS = (
     "nkpd_third_party",
     "icons",
     "__pycache__",
+    # STUDIO_NUKE_BY_FUNCTION_2026_11_30: installers/nuke/archive holds things that are kept but are
+    # not studio tools - a personal .nuke snapshot, superseded files,
+    # vendor scaffolding. Without this its gizmos/ subtree shows up in
+    # the Shared Tools menu.
+    "archive",
 )
 
 # File names never listed (case-insensitive, fnmatch patterns).
@@ -75,15 +100,25 @@ _NODES_MENU = "Nodes"
 _PARENT = "Buffalo VFX"
 
 
-def shared_tools_root():
-    """The installers/nuke folder (may not exist)."""
+def shared_tools_roots():
+    """The folders to scan, in priority order (either may not exist).
+
+    studio/ first so that on a name clash ours is the one that wins.
+    BUF_NUKE_SHARED_TOOLS replaces both with the single folder it names.
+    """
     override = os.environ.get(ENV_OVERRIDE)
     if override:
-        return os.path.normpath(override)
+        return (os.path.normpath(override),)
     here = os.path.dirname(os.path.abspath(__file__))  # config/nuke/tools
     nuke_dir = os.path.dirname(here)                    # config/nuke
-    return os.path.normpath(os.path.join(nuke_dir, "..", "..", "..",
-                                         "installers", "nuke"))
+    base = os.path.join(nuke_dir, "shared_tools")
+    return tuple(os.path.normpath(os.path.join(base, side))
+                 for side in ("studio", "vendor"))
+
+
+def shared_tools_root():
+    """Back-compat for anything outside this module: the first root."""
+    return shared_tools_roots()[0]
 
 
 # ---------------------------------------------------------------------------
@@ -221,18 +256,38 @@ def _make_command(path):
 
 def _populate(menu):
     # "Rescan Shared Tools" itself sits one level up, in menu.py's _TOOLS.
-    root = shared_tools_root()
-    if not os.path.isdir(root):
-        print("[Shared Tools] folder not reachable: %s" % root)
+    #
+    # STUDIO_SHARED_TOOLS_IN_CONFIG_2026_11_30: the roots are merged into one menu, so
+    # studio/ and vendor/ are invisible to artists. First root wins a clash,
+    # and the clash is printed rather than silently resolved - two different
+    # gizmos answering to one menu entry is worth knowing about.
+    roots = shared_tools_roots()
+    reachable = [r for r in roots if os.path.isdir(r)]
+    for missing in [r for r in roots if r not in reachable]:
+        print("[Shared Tools] folder not reachable: %s" % missing)
+    if not reachable:
         menu.addCommand("(folder not reachable - see Script Editor)", lambda: None)
         return 0
-    tools = scan(root)
-    if not tools:
+
+    merged = []
+    seen = {}
+    for root in reachable:
+        for menu_path, file_path in scan(root):
+            if menu_path in seen:
+                print("[Shared Tools] duplicate %r - keeping %s, ignoring %s"
+                      % (menu_path, seen[menu_path], file_path))
+                continue
+            seen[menu_path] = file_path
+            merged.append((menu_path, file_path))
+
+    merged.sort(key=lambda pair: pair[0].lower())
+    if not merged:
         menu.addCommand("(no gizmos or .nk files found)", lambda: None)
-    for menu_path, file_path in tools:
+    for menu_path, file_path in merged:
         menu.addCommand(menu_path, _make_command(file_path))
-    print("[Shared Tools] %d tools from %s" % (len(tools), root))
-    return len(tools)
+    print("[Shared Tools] %d tools from %s"
+          % (len(merged), ", ".join(reachable)))
+    return len(merged)
 
 
 def install(parent_menu=None):
@@ -255,4 +310,4 @@ def rescan():
     menu.clearMenu()
     count = _populate(menu)
     nuke.message("Shared Tools: %d tools found in\n\n%s"
-                 % (count, shared_tools_root()))
+                 % (count, "\n".join(shared_tools_roots())))
