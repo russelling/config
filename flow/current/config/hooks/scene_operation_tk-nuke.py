@@ -268,10 +268,8 @@ TEMPLATE_WRITE_CLASS = "WriteTank"         # rebuilt for this shot by tk-nuke-wr
 TEMPLATE_WRITE_MARKER = "BUF_template_write"
 TEMPLATE_DROP_CLASSES = ("Viewer",)        # rebuilt for this shot
 TEMPLATE_VIEWER_BELOW_WRITE = 170
-TEMPLATE_NANFIX_NODE = "Fix_nan_pixels"
-# The template's NaN fix reads a root knob that doesn't exist; it becomes
-# a "fix NaN pixels" checkbox (default on) on the node itself.
-TEMPLATE_NANFIX_BAD_EXPR = "{{!parent.nanfix}}"
+# STUDIO_NEWFILE_NAN_NODE_REMOVED_2026_12_04: the NaN-pixel Expression
+# node was removed from the template; the hook no longer looks for it.
 NEATVIDEO_CLASS = "OFXcom.absoft.NeatVideo5_v5"
 # STUDIO_NEWFILE_DEGRAIN_WRITE_2026_12_01: the template's plain Write (the
 # degrain render) writes into plates/<source plate folder>_DN/.
@@ -1394,8 +1392,6 @@ class SceneOperation(HookClass):
                     "replace with Reduce Noise v5")
             text, dropped, swapped = self._template_paste_text(
                 raw, TEMPLATE_DROP_CLASSES, substitute, quiet=(TEMPLATE_WRITE_CLASS,))
-            nanfix_fixed = text.count(TEMPLATE_NANFIX_BAD_EXPR)
-            text = text.replace(TEMPLATE_NANFIX_BAD_EXPR, "false")
 
             fd, tmp = tempfile.mkstemp(prefix="buf_newfile_", suffix=".nk")
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -1450,18 +1446,6 @@ class SceneOperation(HookClass):
                 self._setup_degrain_write(degrain_write, read_plates), wire_note)
 
             notes = []
-            nanfix = nuke.toNode(TEMPLATE_NANFIX_NODE)
-            if nanfix is not None:
-                if "nanfix" not in nanfix.knobs():
-                    nanfix.addKnob(nuke.Tab_Knob("buf_tab", "NaN fix"))
-                    nanfix.addKnob(nuke.Boolean_Knob("nanfix", "fix NaN pixels"))
-                    nanfix["nanfix"].setValue(True)
-                nanfix["disable"].setExpression("!nanfix")
-            else:
-                notes.append("no %s node" % TEMPLATE_NANFIX_NODE)
-            if not nanfix_fixed:
-                notes.append("%r not found - NaN fix expression left as is"
-                             % TEMPLATE_NANFIX_BAD_EXPR)
 
             dasgrain = None
             diff = None

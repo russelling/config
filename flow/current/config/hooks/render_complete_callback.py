@@ -44,6 +44,8 @@ SG FIELD REQUIREMENT:
 """
 
 import os
+import re
+import glob
 import json
 import getpass
 import datetime
@@ -516,7 +518,7 @@ def run_render_complete(write_node):
         json.dump(flag_data, f, indent=2)
 
     nuke.tprint("[render_complete] Flag written: %s" % flag_path)
-    nuke.message("Sent to Review.\n\nFlag written:\n%s" % flag_path)
+    return flag_path  # STUDIO_REVIEW_VERSION_UP_2026_12_04: caller reports, then versions up
 
 
 # ---------------------------------------------------------------------------
@@ -602,6 +604,14 @@ def send_to_review():
         else:
             files_on_disk = None  # unknown
 
+        if files_on_disk == [] and _is_repeat_after_version_up():
+            # STUDIO_REVIEW_REPEAT_GUARD_2026_12_04: the click/keypress that closed the
+            # "Sent to Review" message re-fired the button on the new,
+            # still-empty version (log, 2026-12-04 14:39:16 -> :22).
+            _debug_log("send_to_review: IGNORED - repeat trigger %.1fs after "
+                       "version up to %s" % (_since_version_up(), _LAST_VERSION_UP[0]))
+            return
+
         if files_on_disk == []:
             _debug_log("send_to_review: EXIT - no frames on disk")
             nuke.message(
@@ -614,7 +624,16 @@ def send_to_review():
         # Hand off to the shared flag-writing routine (prompts the artist
         # and writes the JSON). run_render_complete reads the node's render
         # path; pass the WriteTank node directly.
-        run_render_complete(node)
+        flag_path = run_render_complete(node)
+        if not flag_path:
+            return  # cancelled or failed - script left as it is
+
+        # STUDIO_REVIEW_VERSION_UP_2026_12_04: the submitted script is saved as it stands,
+        # then the artist carries on in the next version, so the next
+        # render cannot land on top of the frames just sent to review.
+        version_note = _save_and_version_up(engine)
+        nuke.message("Sent to Review.\n\nFlag written:\n%s\n\n%s"
+                      % (flag_path, version_note))
 
     except Exception as exc:
         _debug_log("send_to_review: EXCEPTION %r" % exc)
@@ -623,4 +642,99 @@ def send_to_review():
             nuke.message("Send to Review failed: %s" % exc)
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------------------
+# STUDIO_REVIEW_VERSION_UP_2026_12_04
+# Save, then version up, after a successful Send to Review.
+# ---------------------------------------------------------------------------
+
+_VERSION_RE = re.compile(r"_v(\d{3,})")
+
+# STUDIO_REVIEW_REPEAT_GUARD_2026_12_04: (new script path, time) of the last version-up done here.
+_LAST_VERSION_UP = [None, 0.0]
+_REPEAT_WINDOW_S = 30.0
+
+
+def _since_version_up():
+    import time
+    return time.time() - _LAST_VERSION_UP[1]
+
+
+def _is_repeat_after_version_up():
+    path = _LAST_VERSION_UP[0]
+    if not path or _since_version_up() > _REPEAT_WINDOW_S:
+        return False
+    norm = lambda p: os.path.normcase(os.path.normpath(p or ""))
+    return norm(nuke.root().name()) == norm(path)
+
+
+def _next_free_version(tk, fields):
+    """One past the highest v### among this Shot/vendor/Step's work
+    scripts AND render folders (any output token), so the new version
+    neither overwrites a script nor renders into an existing folder."""
+    highest = fields["version"]
+    probe = dict(fields)
+    probe["version"] = 0
+    globs = []
+    try:
+        globs.append(re.sub(r"_v0+(?=\.)", "_v*",
+                            tk.templates["ep_nuke_shot_work"].apply_fields(probe)))
+    except Exception as exc:
+        nuke.warning("[render_complete] work-file glob failed: %s" % exc)
+    try:
+        rprobe = dict(probe)
+        rprobe["SEQ"] = 1
+        rprobe.pop("output", None)
+        render_dir = os.path.dirname(os.path.dirname(
+            tk.templates["ep_nuke_shot_render_work"].apply_fields(rprobe)))
+        globs.append(os.path.join(render_dir, "%s_%s_%s*_v*" % (
+            fields["Shot"], fields["vendor_code"], fields["Step"])))
+    except Exception as exc:
+        nuke.warning("[render_complete] render-folder glob failed: %s" % exc)
+    for pattern in globs:
+        for path in glob.glob(pattern):
+            m = _VERSION_RE.search(os.path.basename(path))
+            if m:
+                highest = max(highest, int(m.group(1)))
+    return highest + 1
+
+
+def _save_and_version_up(engine):
+    """Save the current script, then save it as the next free version.
+    Returns a line for the artist; never raises."""
+    current = nuke.root().name()
+    if not current or current == "Root":
+        return "Script is untitled - not saved or versioned up."
+    try:
+        nuke.scriptSave()
+    except Exception as exc:
+        _debug_log("version_up: save FAILED %r" % exc)
+        return "Could not save the script (%s) - not versioned up." % exc
+
+    tk = engine.sgtk
+    template = tk.templates["ep_nuke_shot_work"]
+    fields = template.get_fields(current) if template.validate(current) else None
+    if not fields:
+        _debug_log("version_up: %s is not an ep_nuke_shot_work path" % current)
+        return ("Saved %s.\nNot a shot work file, so not versioned up."
+                % os.path.basename(current))
+    try:
+        fields["version"] = _next_free_version(tk, fields)
+        new_path = template.apply_fields(fields)
+        if os.path.exists(new_path):
+            raise RuntimeError("%s already exists" % new_path)
+        nuke.scriptSaveAs(new_path, overwrite=0)
+        if hasattr(engine, "save_context_to_script"):
+            engine.save_context_to_script()
+    except Exception as exc:
+        _debug_log("version_up: FAILED %r" % exc)
+        return ("Saved %s, but version up failed:\n%s"
+                % (os.path.basename(current), exc))
+    import time
+    _LAST_VERSION_UP[:] = [new_path, time.time()]  # STUDIO_REVIEW_REPEAT_GUARD_2026_12_04
+    _debug_log("version_up: %s -> %s" % (current, new_path))
+    nuke.tprint("[render_complete] Versioned up: %s" % new_path)
+    return ("Saved %s.\nNow working in %s."
+            % (os.path.basename(current), os.path.basename(new_path)))
 
