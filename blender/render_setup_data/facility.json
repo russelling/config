@@ -1,0 +1,31 @@
+{
+  "file_name": "{blend_name}_{layer}",
+  "crypto_depth": 4,
+  "passes": {
+    "VRAY":   {"beauty":  ["lighting", "gi", "reflection", "refraction", "specular", "sss",
+                           "self_illumination", "caustics", "atmosphere", "background"],
+               "utility": ["crypto_object", "crypto_material", "p_world", "p_object", "depth", "ao", "motion"]},
+    "CYCLES": {"beauty":  ["diffuse_direct", "diffuse_indirect", "diffuse_color", "glossy_direct",
+                           "glossy_indirect", "glossy_color", "transmission_direct",
+                           "transmission_indirect", "transmission_color", "volume_direct",
+                           "volume_indirect", "emission", "environment"],
+               "utility": ["crypto_object", "crypto_material", "p_world", "depth", "ao", "motion"]}
+  },
+  "shared_folders": ["C:/Volumes/atv-post-lucid3/atv-buffalo-s03", "/Volumes/atv-post-lucid3/atv-buffalo-s03",
+                     "/mnt/lucid"],
+  "farm": {
+    "priority": 50,
+    "pool": "none",
+    "blender_scripts": "/mnt/lucid/buffalo_vfx/repo/pipeline/config/blender",
+    "CYCLES": {"group": "3d", "machines": 10, "chunk": 5, "limits": []},
+    "VRAY":   {"group": "3d", "machines": 2, "chunk": 1, "limits": []}
+  },
+  "quality": {
+    "CYCLES": {"Draft":   {"samples": 64, "denoise": true},
+               "Preview": {"samples": 256, "denoise": true},
+               "Final":   {"samples": 1024, "noise_threshold": 0.01}},
+    "VRAY":   {"Draft":   {"noise_threshold": 0.05, "max_subdivs": 12},
+               "Preview": {"noise_threshold": 0.02, "max_subdivs": 24},
+               "Final":   {"noise_threshold": 0.005, "max_subdivs": 48}}
+  }
+}

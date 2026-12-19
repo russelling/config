@@ -119,3 +119,22 @@ settings.tk-multi-launchapp.unreal:
   menu_name: Unreal Engine
   command_name: unreal_engine
   location: "@apps.tk-multi-launchapp.location"
+
+# Buffalo Farm -- the artists' Deadline viewer (config/deadline/README.md).
+# STUDIO_DESKTOP_BUFFALO_FARM_2026_12_14
+# engine "": no Toolkit engine is started, launchapp just runs it.
+# Only windows_path is set, so this registers on Windows and is a
+# no-op on Mac/Linux (same trick as the two Blender instances).
+# Runs what "Buffalo Farm.bat" runs, without the .bat: launchapp
+# uses `start /B`, and `start` on a .bat leaves a cmd window open.
+# -E -s: ignore Desktop's PYTHON* variables and user site-packages
+# (Desktop's Python, not Deadline's). Not -I: that drops the
+# script's folder from sys.path and `import farm` fails.
+settings.tk-multi-launchapp.buffalo_farm:
+  engine: ""
+  windows_path: "@path.windows.buffalo_farm_python"
+  windows_args: '-E -s C:\Volumes\atv-post-lucid3\atv-buffalo-s03\buffalo_vfx\repo\pipeline\config\deadline\buffalo_farm\server.py'
+  # STUDIO_BUFFALO_FARM_ICON_2026_12_14: drawn by config/deadline/buffalo_farm/icons/make_icon.py
+  icon: "{config_path}/icons/buffalo_farm_256.png"
+  menu_name: Buffalo Farm
+  location: "@apps.tk-multi-launchapp.location"

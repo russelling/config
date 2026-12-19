@@ -73,6 +73,7 @@ settings.tk-nuke.hiero.project:
   menu_favourites:
   - app_instance: tk-multi-workfiles2
     name: "File Open..."
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 ################################################################################
@@ -90,6 +91,7 @@ settings.tk-nuke.asset:
       location: "@apps.tk-nuke-quickreview.location"
   menu_favourites:
   - {app_instance: tk-multi-workfiles2, name: File Open...}
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 # asset_step
@@ -117,6 +119,7 @@ settings.tk-nuke.asset_step:
   - {app_instance: tk-multi-workfiles2, name: File Save...}
   - {app_instance: tk-multi-publish2, name: Publish...}
   - {app_instance: tk-multi-breakdown2, name: Scene Breakdown...}
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 # project
@@ -131,6 +134,7 @@ settings.tk-nuke.project:
       location: "@apps.tk-nuke-quickreview.location"
   menu_favourites:
   - {app_instance: tk-multi-workfiles2, name: File Open...}
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 # sequence
@@ -145,6 +149,7 @@ settings.tk-nuke.sequence:
       location: "@apps.tk-nuke-quickreview.location"
   menu_favourites:
   - {app_instance: tk-multi-workfiles2, name: File Open...}
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 # shot
@@ -159,6 +164,7 @@ settings.tk-nuke.shot:
       location: "@apps.tk-nuke-quickreview.location"
   menu_favourites:
   - {app_instance: tk-multi-workfiles2, name: File Open...}
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 # shot_step
@@ -188,6 +194,7 @@ settings.tk-nuke.shot_step:
   - {app_instance: tk-multi-workfiles2, name: File Save...}
   - {app_instance: tk-multi-publish2, name: Publish...}
   - {app_instance: tk-multi-breakdown2, name: Scene Breakdown...}
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 ################################################################################
@@ -231,6 +238,7 @@ settings.tk-nuke.nukestudio.asset_step:
   menu_favourites:
   - app_instance: tk-multi-workfiles2
     name: "File Open..."
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: '@engines.tk-nuke.location'
 
 # project
@@ -279,6 +287,7 @@ settings.tk-nuke.nukestudio.project:
   menu_favourites:
   - app_instance: tk-multi-workfiles2
     name: File Open...
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: '@engines.tk-nuke.location'
 
 # shot_step
@@ -319,4 +328,5 @@ settings.tk-nuke.nukestudio.shot_step:
   menu_favourites:
   - app_instance: tk-multi-workfiles2
     name: "File Open..."
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: '@engines.tk-nuke.location'

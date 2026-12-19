@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ProcessList version="2" id="53b665c9051931ba5dfd3515d9b3e468">
+    <Matrix inBitDepth="32f" outBitDepth="32f">
+        <Array dim="3 3">
+   1.33174892205199  -0.191041831151285  -0.140707090900708
+-0.00108102606318782    0.992818721501265  0.00826230456192649
+0.000663988214432721 0.000751513727048609    0.998584498058519
+        </Array>
+    </Matrix>
+    <Log inBitDepth="32f" outBitDepth="32f" style="cameraLinToLog">
+        <LogParams base="2" linSideSlope="2231.82630906769" linSideOffset="64" logSideSlope="0.0647954196341293" logSideOffset="-0.295908392682586" linSideBreak="-0.0180569961199113" />
+    </Log>
+</ProcessList>

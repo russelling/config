@@ -41,6 +41,8 @@ settings.tk-desktop.project:
     tk-multi-launchblender-windows: "@settings.tk-multi-launchapp.blender_windows"
     tk-multi-launchmotionbuilder: "@settings.tk-multi-launchapp.motionbuilder"
     tk-multi-launchunreal: "@settings.tk-multi-launchapp.unreal"
+    # STUDIO_DESKTOP_BUFFALO_FARM_2026_12_14: Deadline viewer, Windows only.
+    tk-multi-launchbuffalofarm: "@settings.tk-multi-launchapp.buffalo_farm"
     tk-multi-publish2: "@settings.tk-multi-publish2.standalone"
     tk-multi-screeningroom: "@settings.tk-multi-screeningroom.rv"
     tk-multi-shotgunpanel: "@settings.tk-multi-shotgunpanel"

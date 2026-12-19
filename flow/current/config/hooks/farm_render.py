@@ -166,9 +166,36 @@ def add_controls(node):
         else:
             button.setCommand(RENDER_CMD)
 
-    stock = node.knob(STOCK_RENDER_KNOB)
+    _add_make_qt(node)  # STUDIO_MAKE_QT_2026_12_18
+    # STUDIO_HIDE_RENDER_LINK_2026_12_18: the first-tab Render button is a LINK knob; node.knob()
+    # would return its target (Write1's button), so take the link itself from
+    # knobs(), as tk-nuke-writenode does for its promoted links. Not saved in
+    # the .nk; redone on every load.
+    stock = node.knobs().get(STOCK_RENDER_KNOB)
     if stock is not None:
-        stock.setVisible(False)   # not saved in the .nk; redone on every load
+        stock.setFlag(nuke.INVISIBLE)
+
+
+# STUDIO_MAKE_QT_2026_12_18 -- Make QT: bake the review QT on this machine
+# (config/nuke/tools/qt_make.py). Placed after Send to Review on the Render tab.
+MAKE_QT_KNOB = "buf_make_qt"
+MAKE_QT_CMD = "__import__('tools.qt_make', fromlist=['make_qt']).make_qt()"
+
+
+def _add_make_qt(node):
+    """Idempotently add the Make QT button, at the end of the Render tab."""
+    knob = node.knob(MAKE_QT_KNOB)
+    if knob is None:
+        knob = nuke.PyScript_Knob(MAKE_QT_KNOB, "Make QT", MAKE_QT_CMD)
+        knob.setTooltip(
+            "Bake the review QT on THIS machine instead of the watcher: a "
+            "background Nuke on a render licence, or this session if the farm "
+            "is using both. Files it into today's submission package with the "
+            "CSV, exactly as the watcher does. Use this OR Send to Review for a "
+            "version, not both.")
+        node.addKnob(knob)
+    else:
+        knob.setCommand(MAKE_QT_CMD)
 
 
 def _drop_trailing_empty_tab(node):

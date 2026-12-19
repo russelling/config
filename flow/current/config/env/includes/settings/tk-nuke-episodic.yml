@@ -155,6 +155,7 @@ settings.tk-nuke.episodic.shot_step:
   - {app_instance: tk-multi-publish2,   name: Publish...}
   - {app_instance: tk-multi-breakdown2, name: Scene Breakdown...}
 
+  compatibility_dialog_min_version: 99  # STUDIO_NUKE_COMPAT_DIALOG_2026_12_18
   location: "@engines.tk-nuke.location"
 
 

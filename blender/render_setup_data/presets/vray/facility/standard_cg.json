@@ -1,0 +1,2 @@
+{"name": "Standard CG", "layers": ["beauty", "char"],
+ "utility": ["crypto_object", "crypto_material", "p_world", "p_object", "depth", "ao", "motion"], "quality": "Final"}

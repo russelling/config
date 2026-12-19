@@ -1,0 +1,59 @@
+set cut_paste_input [stack 0]
+version 17.0 v3
+push $cut_paste_input
+Group {
+ name Buffalo_BlenderMotionBlurFix
+ help "Blender Vector pass to Nuke forward / backward motion channels.\nbeauty: image to blur. util: render holding the Vector pass.\nVectorBlur: uv channels = forward."
+ knobChanged "if nuke.GUI and nuke.thisKnob().name() in ('layer', 'inputChange', 'showPanel'):\n    nuke.thisNode().knob('refresh').execute()\n"
+ tile_color 0x5c7a99ff
+ label "\[value layer]"
+ selected true
+ addUserKnob {20 BlenderMotionBlurFix l "Blender Motion Blur Fix"}
+ addUserKnob {4 layer l "vector layer" t "Layer holding Blender's Vector pass, read from the util input. Layers with vector in the name are listed first." M {none}}
+ addUserKnob {22 refresh l "refresh" t "Re-read the layers from the util input." -STARTLINE T "import nuke\ndef _blender_vector():\n    n = nuke.thisNode()\n    pick = n.node('Pick')\n    menu = n.knob('layer')\n    status = n.knob('status')\n    src = n.input(1)\n    if not pick or not menu:\n        return\n    if not src:\n        status.setValue('Connect the render with the Vector pass to the util input.')\n        return\n    alias = dict(x='X', r='X', red='X', y='Y', g='Y', green='Y', z='Z', b='Z', blue='Z', w='W', a='W', alpha='W')\n    found = dict()\n    for c in src.channels():\n        lay, _, ch = c.rpartition('.')\n        ax = alias.get(ch.lower())\n        if ax:\n            found.setdefault(lay, dict()).setdefault(ax, c)\n    layers = dict((l, g) for l, g in found.items() if 'X' in g and 'Y' in g)\n    vec = sorted((l for l in layers if 'vector' in l.lower()), key=lambda l: (-len(layers.get(l)), l.lower()))\n    rest = sorted((l for l in layers if l not in vec), key=str.lower)\n    cur = menu.value()\n    if cur not in layers:\n        cur = pick.knob('from0').value().rpartition('.')\[0\]\n    if cur not in layers:\n        if not vec:\n            status.setValue('No layer with vector in its name. Pick one from the list.' if rest else 'No usable layers in the util input.')\n            keep = menu.value()\n            items = list((keep,)) + list(l for l in rest if l != keep)\n            if list(menu.values()) != items:\n                menu.setValues(items)\n                menu.setValue(keep)\n            return\n        cur = vec\[0\]\n    items = vec + rest\n    if list(menu.values()) != items:\n        menu.setValues(items)\n    if menu.value() != cur:\n        menu.setValue(cur)\n    got = layers.get(cur)\n    full = 'Z' in got and 'W' in got\n    for i, ax in enumerate('ZWXY' if full else 'XYXY'):\n        k = pick.knob('from%d' % i)\n        if k.value() != got.get(ax):\n            k.setValue(got.get(ax))\n    status.setValue('Reading ' + cur if full else 'Reading ' + cur + ': no Z/W channels, so forward is estimated from the previous frame')\n_blender_vector()\n"}
+ addUserKnob {26 status l "" +STARTLINE T "Connect the render with the Vector pass to the util input."}
+ addUserKnob {26 div1 l "" +STARTLINE}
+ addUserKnob {6 flip l "fix forward direction" t "Blender stores the next-frame vector pointing backwards. On: negates it so forward points where the object is going. Off: a straight channel shuffle." +STARTLINE}
+ flip true
+}
+ Input {
+  inputs 0
+  name util
+  xpos -200
+  ypos 0
+  number 1
+ }
+ Input {
+  inputs 0
+  name beauty
+  xpos 0
+  ypos 0
+ }
+ Copy {
+  inputs 2
+  from0 none
+  to0 forward.u
+  from1 none
+  to1 forward.v
+  from2 none
+  to2 backward.u
+  from3 none
+  to3 backward.v
+  name Pick
+  xpos 0
+  ypos 100
+ }
+ Multiply {
+  channels forward
+  value -1
+  name FixDirection
+  xpos 0
+  ypos 170
+  disable {{"!parent.flip"}}
+ }
+ Output {
+  name Output1
+  xpos 0
+  ypos 240
+ }
+end_group

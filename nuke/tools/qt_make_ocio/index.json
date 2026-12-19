@@ -1,0 +1,22 @@
+{
+  "config": "studio-config-v4.0.0_aces-v2.0_ocio-v2.5",
+  "convert": {
+    "ACEScg|arri_logc4": "convert__ACEScg__arri_logc4.ctf",
+    "ACEScg|dlog_dgamut": "convert__ACEScg__dlog_dgamut.ctf",
+    "ACEScg|log3g10_redwidegamutrgb": "convert__ACEScg__log3g10_redwidegamutrgb.ctf",
+    "ACEScg|slog3_sgamut3cine": "convert__ACEScg__slog3_sgamut3cine.ctf",
+    "aces_interchange|arri_logc4": "convert__aces_interchange__arri_logc4.ctf",
+    "aces_interchange|dlog_dgamut": "convert__aces_interchange__dlog_dgamut.ctf",
+    "aces_interchange|log3g10_redwidegamutrgb": "convert__aces_interchange__log3g10_redwidegamutrgb.ctf",
+    "aces_interchange|slog3_sgamut3cine": "convert__aces_interchange__slog3_sgamut3cine.ctf"
+  },
+  "display": {
+    "arri_logc4": "display__arri_logc4.cube",
+    "dlog_dgamut": "display__dlog_dgamut.cube",
+    "log3g10_redwidegamutrgb": "display__log3g10_redwidegamutrgb.cube",
+    "slog3_sgamut3cine": "display__slog3_sgamut3cine.cube"
+  },
+  "display_name": "Gamma 2.2 Rec.709 - Display",
+  "ocio_version": "2.5.2",
+  "view_name": "ACES 2.0 - SDR 100 nits (Rec.709)"
+}

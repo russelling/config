@@ -100,6 +100,15 @@ except Exception:
     print("[Buffalo VFX] Render Review Read not loaded:\n%s" % traceback.format_exc())
 
 
+# STUDIO_CG_RENDER_IMPORT_2026_12_12 -- one node that imports a Render Setup render (beauty +
+# _UTIL EXRs) with a slider per beauty pass. See tools/cg_render_import.py.
+try:
+    from tools import cg_render_import
+    _TOOLS.append((cg_render_import.TOOL, cg_render_import.build_cg_render_import))
+except Exception:
+    print("[Buffalo VFX] CG Render Import not loaded:\n%s" % traceback.format_exc())
+
+
 def _register(parent_menu, icon):
     submenu = parent_menu.addMenu("Buffalo VFX", icon=icon)
     for name, fn in _TOOLS:

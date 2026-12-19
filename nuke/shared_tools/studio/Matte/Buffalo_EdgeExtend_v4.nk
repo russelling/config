@@ -1,0 +1,1165 @@
+push 0
+push 0
+push 0
+push 0
+push 0
+push 0
+Group {
+ inputs 6
+ name Buffalo_EdgeExtend_v4
+ label "\[value view_mode]"
+ tile_color 0x2f5d7dff
+ addUserKnob {20 EdgeExtend l "Edge Extend"}
+ addUserKnob {4 view_mode l "View" M {Result EdgeColor Region MotionBlur} t "Region: yellow is her untouched plate, red is recoloured, purple is outside the mask. MotionBlur: red is where motion blur was detected. Set back to Result before rendering."}
+ addUserKnob {26 div0 l "Mask"}
+ addUserKnob {6 mask_invert l "Invert Mask" +STARTLINE t "The roto input works as soon as it is connected. White alpha = edge extend on, black = plain plate x key."}
+ addUserKnob {7 mask_feather l "Mask Feather (px)" R 0 100}
+ mask_feather 0
+ addUserKnob {26 div1 l "Edge"}
+ addUserKnob {7 core_threshold l "Solid Above" R 0.9 1 t "Key alpha at or above this counts as solid, clean plate pixels."}
+ core_threshold 0.995
+ addUserKnob {7 inset l "Inset (px)" R 0 20 t "How far inside her solid area to start taking colour from. Raise until the rim is gone."}
+ inset 4
+ addUserKnob {7 edge_gain l "Edge Brightness" R 0.2 3}
+ edge_gain 1
+ addUserKnob {26 div2 l "Spill"}
+ addUserKnob {7 spill_cleanup l "Spill Cleanup" R 0 1 t "Replaces the tint near her edge with the tint from deeper inside. Keeps the plate brightness."}
+ spill_cleanup 0
+ addUserKnob {7 spill_width l "Spill Width (px)" R 0 100}
+ spill_width 25
+ addUserKnob {26 div3 l "Motion Blur"}
+ addUserKnob {4 blur_mode l "Add Blur" M {Off Auto Angle Vectors} t "Auto: blurs across each edge, no setup. Angle: one direction for the whole frame. Vectors: uses forward motion vectors from the vectors input."}
+ addUserKnob {4 blur_where l "Apply To" M {DetectedBlur AllEdges} t "DetectedBlur leaves sharp edges alone."}
+ addUserKnob {7 blur_length l "Blur Length (px)" R 0 150 t "Used by Auto and Angle."}
+ blur_length 15
+ addUserKnob {7 blur_angle l "Angle" R -180 180 t "Used by Angle. 0 is horizontal, 90 is vertical."}
+ blur_angle 0
+ addUserKnob {7 vector_scale l "Vector Scale" R 0 2 t "Used by Vectors. 0.5 is a standard 180 degree shutter."}
+ vector_scale 0.5
+ addUserKnob {7 blur_min l "Detect Wider Than (px)" R 2 60 t "Soft edges wider than this count as motion blur."}
+ blur_min 10
+ addUserKnob {7 blur_grow l "Grow Detection (px)" R 0 60}
+ blur_grow 8
+}
+ Input {
+  inputs 0
+  number 5
+  name vectors
+  xpos 750
+  ypos 40
+ }
+set N_vectors [stack 0]
+ Input {
+  inputs 0
+  number 4
+  name roto
+  xpos 600
+  ypos 80
+ }
+set N_roto [stack 0]
+ Input {
+  inputs 0
+  number 3
+  name detail_matte
+  xpos 450
+  ypos 120
+ }
+set N_detail_matte [stack 0]
+ Input {
+  inputs 0
+  number 2
+  name detail
+  xpos 300
+  ypos 160
+ }
+set N_detail [stack 0]
+ Input {
+  inputs 0
+  number 1
+  name key
+  xpos 150
+  ypos 200
+ }
+set N_key [stack 0]
+ Input {
+  inputs 0
+  number 0
+  name plate
+  xpos 0
+  ypos 240
+ }
+set N_plate [stack 0]
+push $N_key
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "a >= parent.core_threshold ? 1 : 0"
+  name SolidCore
+  xpos 0
+  ypos 280
+ }
+ FilterErode {
+  channels rgba
+  size {{parent.inset}}
+  name InsetCore
+  xpos 0
+  ypos 320
+ }
+set Nhard [stack 0]
+ Blur {
+  channels rgba
+  size 3
+  name SoftCore
+  xpos 0
+  ypos 360
+ }
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "min(max(2*a-1,0),1)"
+  name SoftCoreRamp
+  xpos 0
+  ypos 400
+ }
+set Ncore [stack 0]
+push $N_plate
+ Remove {
+  operation keep
+  channels rgba
+  name KeepRGBA
+  xpos 0
+  ypos 440
+ }
+set Nplate [stack 0]
+ MergeExpression {
+  inputs 2
+  expr0 "Br*Aa"
+  expr1 "Bg*Aa"
+  expr2 "Bb*Aa"
+  expr3 "Aa"
+  name CorePixels
+  xpos 0
+  ypos 480
+ }
+set Nsrc [stack 0]
+push $Nsrc
+ Blur {
+  channels rgba
+  size 3
+  name EdgeBlur0
+  xpos 0
+  ypos 520
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid0
+  xpos 0
+  ypos 560
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/400)}}
+  name EdgeBlur1
+  xpos 120
+  ypos 600
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid1
+  xpos 120
+  ypos 640
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill1
+  xpos 120
+  ypos 680
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/200)}}
+  name EdgeBlur2
+  xpos 240
+  ypos 720
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid2
+  xpos 240
+  ypos 760
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill2
+  xpos 240
+  ypos 800
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/100)}}
+  name EdgeBlur3
+  xpos 360
+  ypos 840
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid3
+  xpos 360
+  ypos 880
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill3
+  xpos 360
+  ypos 920
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/50)}}
+  name EdgeBlur4
+  xpos 480
+  ypos 960
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid4
+  xpos 480
+  ypos 1000
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill4
+  xpos 480
+  ypos 1040
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/25)}}
+  name EdgeBlur5
+  xpos 600
+  ypos 1080
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid5
+  xpos 600
+  ypos 1120
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill5
+  xpos 600
+  ypos 1160
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/12)}}
+  name EdgeBlur6
+  xpos 720
+  ypos 1200
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid6
+  xpos 720
+  ypos 1240
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill6
+  xpos 720
+  ypos 1280
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/6)}}
+  name EdgeBlur7
+  xpos 840
+  ypos 1320
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid7
+  xpos 840
+  ypos 1360
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill7
+  xpos 840
+  ypos 1400
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/3)}}
+  name EdgeBlur8
+  xpos 960
+  ypos 1440
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid8
+  xpos 960
+  ypos 1480
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill8
+  xpos 960
+  ypos 1520
+ }
+push $Nsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/1.5)}}
+  name EdgeBlur9
+  xpos 1080
+  ypos 1560
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name EdgeSolid9
+  xpos 1080
+  ypos 1600
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name EdgeFill9
+  xpos 1080
+  ypos 1640
+ }
+ Expression {
+  expr0 "a > 0.0000001 ? r/a*parent.edge_gain : 0"
+  expr1 "a > 0.0000001 ? g/a*parent.edge_gain : 0"
+  expr2 "a > 0.0000001 ? b/a*parent.edge_gain : 0"
+  expr3 "1"
+  name EdgeColor
+  xpos 0
+  ypos 1680
+ }
+set Nec [stack 0]
+push $Nsrc
+push $Nec
+ Merge2 {
+  inputs 2
+  operation over
+  name CoreOverEdge
+  xpos 0
+  ypos 1720
+ }
+set Ncolor [stack 0]
+push $Nhard
+ FilterErode {
+  channels rgba
+  size {{parent.spill_width}}
+  name SpillInset
+  xpos 0
+  ypos 1760
+ }
+ Blur {
+  channels rgba
+  size {{max(3,parent.spill_width)}}
+  name SpillSoft
+  xpos 0
+  ypos 1800
+ }
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "min(max(2*a-1,0),1)"
+  name SpillRamp
+  xpos 0
+  ypos 1840
+ }
+push $Ncolor
+ MergeExpression {
+  inputs 2
+  expr0 "Br*Aa"
+  expr1 "Bg*Aa"
+  expr2 "Bb*Aa"
+  expr3 "Aa"
+  name DeepPixels
+  xpos 0
+  ypos 1880
+ }
+set Ndeep [stack 0]
+push $Ndeep
+ Blur {
+  channels rgba
+  size {{max(3,parent.spill_width*0.5)}}
+  name DeepBlur0
+  xpos 0
+  ypos 1920
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name DeepSolid0
+  xpos 0
+  ypos 1960
+ }
+push $Ndeep
+ Blur {
+  channels rgba
+  size {{max(3,parent.spill_width*1)}}
+  name DeepBlur1
+  xpos 120
+  ypos 2000
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name DeepSolid1
+  xpos 120
+  ypos 2040
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name DeepFill1
+  xpos 120
+  ypos 2080
+ }
+push $Ndeep
+ Blur {
+  channels rgba
+  size {{max(3,parent.spill_width*2)}}
+  name DeepBlur2
+  xpos 240
+  ypos 2120
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name DeepSolid2
+  xpos 240
+  ypos 2160
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name DeepFill2
+  xpos 240
+  ypos 2200
+ }
+push $Ndeep
+ Blur {
+  channels rgba
+  size {{max(3,parent.spill_width*3)}}
+  name DeepBlur3
+  xpos 360
+  ypos 2240
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name DeepSolid3
+  xpos 360
+  ypos 2280
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name DeepFill3
+  xpos 360
+  ypos 2320
+ }
+set Ndc [stack 0]
+push $Ndeep
+push $Ndc
+ Merge2 {
+  inputs 2
+  operation over
+  name DeepOver
+  xpos 0
+  ypos 2360
+ }
+push $Ncolor
+ MergeExpression {
+  inputs 2
+  temp_name0 lumB
+  temp_expr0 "max(0.2126*Br + 0.7152*Bg + 0.0722*Bb, 0)"
+  temp_name1 lumA
+  temp_expr1 "0.2126*Ar + 0.7152*Ag + 0.0722*Ab"
+  temp_name2 ratioL
+  temp_expr2 "lumA > 0.00001 ? lumB/lumA : 0"
+  temp_name3 mixAmt
+  temp_expr3 "lumA > 0.00001 ? parent.spill_cleanup*min(max(Aa,0),1) : 0"
+  expr0 "Br*(1-mixAmt) + mixAmt*Ar*ratioL"
+  expr1 "Bg*(1-mixAmt) + mixAmt*Ag*ratioL"
+  expr2 "Bb*(1-mixAmt) + mixAmt*Ab*ratioL"
+  expr3 "1"
+  name SpillCleanup
+  xpos 0
+  ypos 2400
+ }
+set Nfinalcol [stack 0]
+push $N_key
+push $Nfinalcol
+ MergeExpression {
+  inputs 2
+  expr0 "Br*min(max(Aa,0),1)"
+  expr1 "Bg*min(max(Aa,0),1)"
+  expr2 "Bb*min(max(Aa,0),1)"
+  expr3 "min(max(Aa,0),1)"
+  name PremultByKey
+  xpos 0
+  ypos 2440
+ }
+set Next [stack 0]
+push $N_key
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "a > 0.95 ? 1 : (a < 0.05 ? 1 : 0)"
+  name SolidOrEmpty
+  xpos 0
+  ypos 2480
+ }
+ FilterErode {
+  channels rgba
+  size {{-parent.blur_min/2}}
+  name GrowSolidOrEmpty
+  xpos 0
+  ypos 2520
+ }
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "a > 0.5 ? 0 : 1"
+  name BlurSeed
+  xpos 0
+  ypos 2560
+ }
+ FilterErode {
+  channels rgba
+  size {{-(parent.blur_min/2+parent.blur_grow)}}
+  name GrowSeed
+  xpos 0
+  ypos 2600
+ }
+ Blur {
+  channels rgba
+  size {{max(1,parent.blur_grow)}}
+  name FeatherSeed
+  xpos 0
+  ypos 2640
+ }
+set Ndetect [stack 0]
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "parent.blur_where == 0 ? min(max(a,0),1) : 1"
+  name BlurWhere
+  xpos 0
+  ypos 2680
+ }
+set Nwhere [stack 0]
+push $N_vectors
+ Expression {
+  expr0 "forward.u"
+  expr1 "forward.v"
+  expr2 "0"
+  expr3 "1"
+  name ReadVectors
+  xpos 0
+  ypos 2720
+ }
+set Nvraw [stack 0]
+push $Ncore
+push $Nvraw
+ MergeExpression {
+  inputs 2
+  expr0 "Br*Aa"
+  expr1 "Bg*Aa"
+  expr2 "Bb*Aa"
+  expr3 "Aa"
+  name CoreVectors
+  xpos 0
+  ypos 2760
+ }
+set Nvsrc [stack 0]
+push $Nvsrc
+ Blur {
+  channels rgba
+  size 3
+  name VecBlur0
+  xpos 0
+  ypos 2800
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name VecSolid0
+  xpos 0
+  ypos 2840
+ }
+push $Nvsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/200)}}
+  name VecBlur1
+  xpos 120
+  ypos 2880
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name VecSolid1
+  xpos 120
+  ypos 2920
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name VecFill1
+  xpos 120
+  ypos 2960
+ }
+push $Nvsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/50)}}
+  name VecBlur2
+  xpos 240
+  ypos 3000
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name VecSolid2
+  xpos 240
+  ypos 3040
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name VecFill2
+  xpos 240
+  ypos 3080
+ }
+push $Nvsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/12)}}
+  name VecBlur3
+  xpos 360
+  ypos 3120
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name VecSolid3
+  xpos 360
+  ypos 3160
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name VecFill3
+  xpos 360
+  ypos 3200
+ }
+push $Nvsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/6)}}
+  name VecBlur4
+  xpos 480
+  ypos 3240
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name VecSolid4
+  xpos 480
+  ypos 3280
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name VecFill4
+  xpos 480
+  ypos 3320
+ }
+push $Nvsrc
+ Blur {
+  channels rgba
+  size {{max(3,input.width/3)}}
+  name VecBlur5
+  xpos 600
+  ypos 3360
+ }
+ Expression {
+  expr0 "r*min(10, 1/max(a,0.000001))"
+  expr1 "g*min(10, 1/max(a,0.000001))"
+  expr2 "b*min(10, 1/max(a,0.000001))"
+  expr3 "a*min(10, 1/max(a,0.000001))"
+  name VecSolid5
+  xpos 600
+  ypos 3400
+ }
+ Merge2 {
+  inputs 2
+  operation over
+  name VecFill5
+  xpos 600
+  ypos 3440
+ }
+ Expression {
+  expr0 "a > 0.0000001 ? r/a*parent.vector_scale : 0"
+  expr1 "a > 0.0000001 ? g/a*parent.vector_scale : 0"
+  expr2 "0"
+  expr3 "1"
+  name VectorsDir
+  xpos 0
+  ypos 3480
+ }
+set Ndv [stack 0]
+push $N_key
+ Expression {
+  expr0 "cos(parent.blur_angle*0.0174532925)*parent.blur_length"
+  expr1 "sin(parent.blur_angle*0.0174532925)*parent.blur_length"
+  expr2 "0"
+  expr3 "1"
+  name AngleDir
+  xpos 0
+  ypos 3520
+ }
+set Nda [stack 0]
+push $N_key
+ Blur {
+  channels rgba
+  size {{max(4,parent.blur_length)}}
+  name AutoSmooth
+  xpos 0
+  ypos 3560
+ }
+ Expression {
+  temp_name0 gX
+  temp_expr0 "a(x+2,y)-a(x-2,y)"
+  temp_name1 gY
+  temp_expr1 "a(x,y+2)-a(x,y-2)"
+  temp_name2 gLen
+  temp_expr2 "sqrt(gX*gX+gY*gY)"
+  expr0 "gLen > 0.0001 ? gX/gLen*parent.blur_length : 0"
+  expr1 "gLen > 0.0001 ? gY/gLen*parent.blur_length : 0"
+  expr2 "0"
+  expr3 "1"
+  name AutoDir
+  xpos 0
+  ypos 3600
+ }
+set Ndauto [stack 0]
+push $Ndv
+push $Nda
+push $Ndauto
+ Switch {
+  inputs 3
+  which {{max(parent.blur_mode-1,0)}}
+  name DirectionSwitch
+  xpos 0
+  ypos 3640
+ }
+push $Next
+ Copy {
+  inputs 2
+  from0 rgba.red
+  to0 forward.u
+  from1 rgba.green
+  to1 forward.v
+  name AttachDirection
+  xpos 0
+  ypos 3680
+ }
+ Expression {
+  temp_name0 dirX
+  temp_expr0 "forward.u*0.25"
+  temp_name1 dirY
+  temp_expr1 "forward.v*0.25"
+  expr0 "0.5*(r(x+dirX,y+dirY)+r(x-dirX,y-dirY))"
+  expr1 "0.5*(g(x+dirX,y+dirY)+g(x-dirX,y-dirY))"
+  expr2 "0.5*(b(x+dirX,y+dirY)+b(x-dirX,y-dirY))"
+  expr3 "0.5*(a(x+dirX,y+dirY)+a(x-dirX,y-dirY))"
+  name Streak0
+  xpos 0
+  ypos 3720
+ }
+ Expression {
+  temp_name0 dirX
+  temp_expr0 "forward.u*0.125"
+  temp_name1 dirY
+  temp_expr1 "forward.v*0.125"
+  expr0 "0.5*(r(x+dirX,y+dirY)+r(x-dirX,y-dirY))"
+  expr1 "0.5*(g(x+dirX,y+dirY)+g(x-dirX,y-dirY))"
+  expr2 "0.5*(b(x+dirX,y+dirY)+b(x-dirX,y-dirY))"
+  expr3 "0.5*(a(x+dirX,y+dirY)+a(x-dirX,y-dirY))"
+  name Streak1
+  xpos 0
+  ypos 3760
+ }
+ Expression {
+  temp_name0 dirX
+  temp_expr0 "forward.u*0.0625"
+  temp_name1 dirY
+  temp_expr1 "forward.v*0.0625"
+  expr0 "0.5*(r(x+dirX,y+dirY)+r(x-dirX,y-dirY))"
+  expr1 "0.5*(g(x+dirX,y+dirY)+g(x-dirX,y-dirY))"
+  expr2 "0.5*(b(x+dirX,y+dirY)+b(x-dirX,y-dirY))"
+  expr3 "0.5*(a(x+dirX,y+dirY)+a(x-dirX,y-dirY))"
+  name Streak2
+  xpos 0
+  ypos 3800
+ }
+ Expression {
+  temp_name0 dirX
+  temp_expr0 "forward.u*0.03125"
+  temp_name1 dirY
+  temp_expr1 "forward.v*0.03125"
+  expr0 "0.5*(r(x+dirX,y+dirY)+r(x-dirX,y-dirY))"
+  expr1 "0.5*(g(x+dirX,y+dirY)+g(x-dirX,y-dirY))"
+  expr2 "0.5*(b(x+dirX,y+dirY)+b(x-dirX,y-dirY))"
+  expr3 "0.5*(a(x+dirX,y+dirY)+a(x-dirX,y-dirY))"
+  name Streak3
+  xpos 0
+  ypos 3840
+ }
+ Expression {
+  temp_name0 dirX
+  temp_expr0 "forward.u*0.015625"
+  temp_name1 dirY
+  temp_expr1 "forward.v*0.015625"
+  expr0 "0.5*(r(x+dirX,y+dirY)+r(x-dirX,y-dirY))"
+  expr1 "0.5*(g(x+dirX,y+dirY)+g(x-dirX,y-dirY))"
+  expr2 "0.5*(b(x+dirX,y+dirY)+b(x-dirX,y-dirY))"
+  expr3 "0.5*(a(x+dirX,y+dirY)+a(x-dirX,y-dirY))"
+  name Streak4
+  xpos 0
+  ypos 3880
+ }
+ Remove {
+  operation keep
+  channels rgba
+  name DropDirection
+  xpos 0
+  ypos 3920
+ }
+push $Next
+ MergeExpression {
+  inputs 2
+  temp_name0 solidAmt
+  temp_expr0 "min(max((Aa-0.9)*10,0),1)"
+  expr0 "Br*solidAmt + Ar*(1-solidAmt)"
+  expr1 "Bg*solidAmt + Ag*(1-solidAmt)"
+  expr2 "Bb*solidAmt + Ab*(1-solidAmt)"
+  expr3 "Ba*solidAmt + Aa*(1-solidAmt)"
+  name KeepSolidSharp
+  xpos 0
+  ypos 3960
+ }
+set Nblurred [stack 0]
+push $Nwhere
+push $Next
+ MergeExpression {
+  inputs 2
+  expr0 "Br*(1-min(max(Aa,0),1))"
+  expr1 "Bg*(1-min(max(Aa,0),1))"
+  expr2 "Bb*(1-min(max(Aa,0),1))"
+  expr3 "Ba*(1-min(max(Aa,0),1))"
+  name BlurBase
+  xpos 0
+  ypos 4000
+ }
+push $Nwhere
+push $Nblurred
+ MergeExpression {
+  inputs 2
+  expr0 "Br*min(max(Aa,0),1)"
+  expr1 "Bg*min(max(Aa,0),1)"
+  expr2 "Bb*min(max(Aa,0),1)"
+  expr3 "Ba*min(max(Aa,0),1)"
+  name BlurTop
+  xpos 0
+  ypos 4040
+ }
+ Merge2 {
+  inputs 2
+  operation plus
+  name BlurMix
+  xpos 0
+  ypos 4080
+ }
+set Nmb [stack 0]
+push $Nmb
+push $Next
+ Switch {
+  inputs 2
+  which {{min(parent.blur_mode,1)}}
+  name BlurOnOff
+  xpos 0
+  ypos 4120
+ }
+set Nafterblur [stack 0]
+push $N_detail_matte
+push $Nafterblur
+ MergeExpression {
+  inputs 2
+  expr0 "Br*(1-min(max(Aa,0),1))"
+  expr1 "Bg*(1-min(max(Aa,0),1))"
+  expr2 "Bb*(1-min(max(Aa,0),1))"
+  expr3 "Ba*(1-min(max(Aa,0),1))"
+  name DetailBase
+  xpos 0
+  ypos 4160
+ }
+push $N_detail_matte
+push $N_detail
+ MergeExpression {
+  inputs 2
+  expr0 "Br*min(max(Aa,0),1)"
+  expr1 "Bg*min(max(Aa,0),1)"
+  expr2 "Bb*min(max(Aa,0),1)"
+  expr3 "Ba*min(max(Aa,0),1)"
+  name DetailTop
+  xpos 0
+  ypos 4200
+ }
+ Merge2 {
+  inputs 2
+  operation plus
+  name DetailMix
+  xpos 0
+  ypos 4240
+ }
+set Nedge [stack 0]
+push $N_key
+push $Nplate
+ MergeExpression {
+  inputs 2
+  expr0 "Br*min(max(Aa,0),1)"
+  expr1 "Bg*min(max(Aa,0),1)"
+  expr2 "Bb*min(max(Aa,0),1)"
+  expr3 "min(max(Aa,0),1)"
+  name PlainPremult
+  xpos 0
+  ypos 4280
+ }
+set Nplain [stack 0]
+push $N_roto
+ Blur {
+  channels rgba
+  size {{parent.mask_feather}}
+  name MaskFeather
+  xpos 0
+  ypos 4320
+ }
+push $N_key
+ MergeExpression {
+  inputs 2
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "parent.mask_invert == 1 ? 1-min(max(Aa,0),1) : min(max(Aa,0),1)"
+  name MaskAlpha
+  xpos 0
+  ypos 4360
+ }
+set Nma [stack 0]
+push $Nma
+push $N_key
+ Expression {
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "1"
+  name WholeFrame
+  xpos 0
+  ypos 4400
+ }
+ Switch {
+  inputs 2
+  which {{"\[exists parent.input4]"}}
+  name MaskConnected
+  xpos 0
+  ypos 4440
+ }
+set Nmaskf [stack 0]
+push $Nmaskf
+push $Nplain
+ MergeExpression {
+  inputs 2
+  expr0 "Br*(1-min(max(Aa,0),1))"
+  expr1 "Bg*(1-min(max(Aa,0),1))"
+  expr2 "Bb*(1-min(max(Aa,0),1))"
+  expr3 "Ba*(1-min(max(Aa,0),1))"
+  name MaskBase
+  xpos 0
+  ypos 4480
+ }
+push $Nmaskf
+push $Nedge
+ MergeExpression {
+  inputs 2
+  expr0 "Br*min(max(Aa,0),1)"
+  expr1 "Bg*min(max(Aa,0),1)"
+  expr2 "Bb*min(max(Aa,0),1)"
+  expr3 "Ba*min(max(Aa,0),1)"
+  name MaskTop
+  xpos 0
+  ypos 4520
+ }
+ Merge2 {
+  inputs 2
+  operation plus
+  name MaskMix
+  xpos 0
+  ypos 4560
+ }
+set Nres [stack 0]
+push $Nmaskf
+push $Ndetect
+ MergeExpression {
+  inputs 2
+  expr0 "0"
+  expr1 "0"
+  expr2 "0"
+  expr3 "Ba*Aa"
+  name DetectTimesMask
+  xpos 0
+  ypos 4600
+ }
+set Ndm [stack 0]
+push $Ndm
+push $N_key
+ MergeExpression {
+  inputs 2
+  expr0 "max(0.35*min(max(Ba,0),1),min(max(Aa,0),1))"
+  expr1 "0.35*min(max(Ba,0),1)"
+  expr2 "0.35*min(max(Ba,0),1)"
+  expr3 "1"
+  name MotionView
+  xpos 0
+  ypos 4640
+ }
+set Nmv [stack 0]
+push $Ncore
+push $N_key
+ MergeExpression {
+  inputs 2
+  expr0 "min(max(Ba,0),1)"
+  expr1 "Aa"
+  expr2 "0"
+  expr3 "1"
+  name RegionBase
+  xpos 0
+  ypos 4680
+ }
+set Nrb [stack 0]
+push $Nmaskf
+push $Nrb
+ MergeExpression {
+  inputs 2
+  expr0 "Br*(0.25+0.75*Aa)"
+  expr1 "Bg*(0.25+0.75*Aa)"
+  expr2 "Br*0.5*(1-Aa)"
+  expr3 "1"
+  name RegionView
+  xpos 0
+  ypos 4720
+ }
+set Nrv [stack 0]
+push $Nmv
+push $Nrv
+push $Nfinalcol
+push $Nres
+ Switch {
+  inputs 4
+  which {{parent.view_mode}}
+  name ViewSwitch
+  xpos 0
+  ypos 4760
+ }
+ Remove {
+  operation keep
+  channels rgba
+  name OutputRGBA
+  xpos 0
+  ypos 4800
+ }
+ Output {
+  name Output1
+  xpos 0
+  ypos 4840
+ }
+end_group

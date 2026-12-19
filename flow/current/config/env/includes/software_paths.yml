@@ -52,3 +52,10 @@ path.windows.rv: C:\Program Files\Shotgun\RV-7.9.0\bin\rv.exe
 path.linux.unreal: "/opt/UnrealEngine/Engine/Binaries/Linux/UnrealEditor"
 path.mac.unreal: "/dev/null"
 path.windows.unreal: C:\Program Files\Epic Games\UE_5.7\Engine\Binaries\Win64\UnrealEditor.exe
+
+# Buffalo Farm -- Deadline viewer (config/deadline/), Windows only.
+# STUDIO_DESKTOP_BUFFALO_FARM_2026_12_14
+# Deadline client's bundled Python; tk-multi-launchapp expands
+# %DEADLINE_PATH% when it registers the command. Quoted: a plain
+# YAML scalar can't start with %.
+path.windows.buffalo_farm_python: '%DEADLINE_PATH%\python3\pythonw.exe'

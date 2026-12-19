@@ -4,7 +4,7 @@
 # 
 primary:
   default: true
-  linux_path: null
+  linux_path: /media/atv-post-lucid3/atv-buffalo-s03
   mac_path: /Volumes/atv-post-lucid3/atv-buffalo-s03
   shotgun_storage_id: 69
   windows_path: C:\Volumes\atv-post-lucid3\atv-buffalo-s03
